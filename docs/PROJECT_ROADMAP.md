@@ -8,13 +8,14 @@
 
 ## Onde Estamos Agora
 
-- **Posição Atual:** **`M0 Concluído — Fundação, CARE to Compare v6 (Wind Farm A), Acervo Acadêmico em .md e Contratos`**
-- **Próxima Etapa:** **`M1` — Ambiente Python 3.12 (`uv`), EDA do Wind Farm A, Pré-processamento Físico e Simulador SCADA (`10 min`)**
+- **Posição Atual:** **`M1 Concluído — Ambiente Python 3.12 (uv), Camada 1 (Loader, Pré-processador Físico Anti-Leakage, Replay 10 min) e EDA dos 22 Eventos do Wind Farm A`**
+- **Próxima Etapa:** **`M2` — Motor NBM (Autoencoder vs. Baselines) e Benchmark Oficial `CARE Score` nos 22 eventos do Wind Farm A**
+- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0` publicado em `main`)
 
 | Marco | Etapa | Status | Progresso | Entregável-Chave |
 | :---: | :--- | :---: | :---: | :--- |
 | **`M0`** | Fundação, CARE v6 (WF-A), 8 `.md` Acadêmicos e FMEAs | ✅ Concluído | `100%` | `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs, 8 `.md` acadêmicos, 22 datasets WF-A + 5 samples |
-| **`M1`** | Ambiente (`uv`), EDA, Limpeza SCADA e Replay `10 min` | ⏳ Pendente | `0%` | `.venv` Python 3.12, `loader.py`, `preprocessor.py`, `stream.py`, `01_eda_wind_farm_a.ipynb` |
+| **`M1`** | Ambiente (`uv`), EDA, Limpeza SCADA e Replay `10 min` | ✅ Concluído | `100%` | `.venv` Python 3.12, `loader.py`, `preprocessor.py`, `stream.py`, `01_eda_wind_farm_a.ipynb` + 8 testes |
 | **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ⏳ Pendente | `0%` | `nbm_model.py`, `care_eval.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` |
 | **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ⏳ Pendente | `0%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) |
 | **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ⏳ Pendente | `0%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` |
@@ -65,13 +66,13 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 ---
 
-### `M1` — Ambiente Python 3.12 (`uv`), EDA do Wind Farm A, Pré-processamento e Replay `10 min` (Camada 1)
+### `M1` — Ambiente Python 3.12 (`uv`), EDA do Wind Farm A, Pré-processamento e Replay `10 min` (Camada 1) ✅ Concluído
 
-- [ ] Provisionar `.venv` Python `3.12` local com `uv` (`uv venv --python 3.12 .venv` + `uv pip install -e ".[nbm,viz,dev]"`).
-- [ ] Implementar `src/wind_ops_copilot/replay/loader.py` (carregamento de `event_info.csv`, `feature_description.csv`, datasets `train`/`prediction` e separação cronológica `80/20` *anti-leakage* dentro do treino saudável `status_type_id in {0, 2}`).
-- [ ] Implementar `src/wind_ops_copilot/replay/preprocessor.py` (checagem `ScadaQualityStatus`, descarte `> 20% NaN`, projeção $\sin/\cos$ nos 4 ângulos, tratamento de `Min/Max/Std` implausíveis e `StandardScaler` ajustado estritamente no bloco `fit`).
-- [ ] Implementar `src/wind_ops_copilot/replay/stream.py` (replay causal passo a passo a `10 min` e janelas diárias).
-- [ ] Executar `notebooks/01_eda_wind_farm_a.ipynb` e testes `tests/test_replay_and_preprocessing.py`.
+- [x] Provisionar `.venv` Python `3.12` local com `uv` (`uv venv --python 3.12 .venv` + `uv pip install -e ".[viz,dev]"`).
+- [x] Implementar [`src/wind_ops_copilot/replay/loader.py`](../src/wind_ops_copilot/replay/loader.py) (carregamento de `event_info.csv`, `feature_description.csv`, datasets `train`/`prediction` e separação cronológica `80/20` *anti-leakage* dentro do treino saudável `status_type_id in {0, 2}`).
+- [x] Implementar [`src/wind_ops_copilot/replay/preprocessor.py`](../src/wind_ops_copilot/replay/preprocessor.py) (checagem `ScadaQualityStatus`, descarte `> 20% NaN` / variância zero, projeção $\sin/\cos$ nos 4 ângulos, detecção das *Issues 1–4* de `Min/Max/Std` e `StandardScaler` ajustado estritamente no bloco `fit`).
+- [x] Implementar [`src/wind_ops_copilot/replay/stream.py`](../src/wind_ops_copilot/replay/stream.py) (replay causal síncrono e assíncrono em passos de `10 min` com zero *look-ahead*).
+- [x] Executar [`notebooks/01_eda_wind_farm_a.ipynb`](../notebooks/01_eda_wind_farm_a.ipynb) nos 22 eventos reais e validar [`tests/test_replay_and_preprocessing.py`](../tests/test_replay_and_preprocessing.py) (`8 passed`, `ruff` limpo).
 
 **Critério de Validação (*Exit Gate* `M1`):**
 - Zero vazamento de estatísticas da janela `prediction` ou do bloco `calibration` para o `fit`; ângulos `0°` e `360°` produzem distância euclidiana zero após transformação $\sin/\cos$.
@@ -134,4 +135,5 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 | Data | Marco | Resumo do Avanço |
 | :---: | :---: | :--- |
+| `2026-12-29` | **`M1`** | Camada 1 concluída e validada (`8 passed` em `pytest`, `ruff` limpo): `.venv` Python 3.12.16 provisionado via `uv`, `M0` publicado em `JourdanHen/wind-ops-copilot` (`44f3dbf`), implementados `loader.py` (split cronológico `80/20` *anti-leakage* em `status_type_id in {0, 2}`), `preprocessor.py` (auditoria `Min/Max/Std` Issues 1–4, projeção $\sin/\cos$ angular e `z-score` fit-only) e `stream.py` (replay causal `10 min` síncrono/assíncrono). EDA em `01_eda_wind_farm_a.ipynb` confirmou `0,0%` NaN nos 22 eventos do WF-A, `sensor_31` com `Min/Max/Std` corrompidos em `22/22` eventos, `sensor_46/49` congelados em `0.0` (`22/22`), `sensor_44..51` como integrais de energia de 10 min (`Wh`/`VArh`) e picos `p95` de $\Delta T$ de `+33 °C` (Gerador DE) e `+31 °C` (Transformador L2). |
 | `2026-12-29` | **`M0`** | Fundação concluída: proposta original auditada (fórmula oficial do `CARE Score` com peso `2x` em `Accuracy` corrigida; atualização de Zenodo v3 para **CARE v6 `15846963`**; inclusão de `ARCANA`, `Transformer` e `ignore_normal_index=True` no WF-A); clonados `EnergyFaultDetector` e `OpenWindSCADA`; extraídos os 22 datasets reais do Wind Farm A + 5 samples leves; baixados e convertidos em `.md` os 8 artigos Open Access essenciais via subagentes; criados `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs (`FMEA-00..04`) e testes iniciais `pytest` + `ruff` verdes. |
