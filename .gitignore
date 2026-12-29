@@ -1,0 +1,52 @@
+# Byte-compiled / virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment variables & secrets (NEVER commit credentials)
+.env
+.env.local
+.env.*.local
+
+# Upstream repositories & full raw/processed CARE to Compare SCADA data (~800 MB WF-A / ~20 GB full)
+# Use scripts/setup_care_resources.ps1 to download/extract locally
+external/EnergyFaultDetector/
+external/OpenWindSCADA/
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Academic PDFs (size/copyright protection; Markdown syntheses are versioned in docs/references/academic_md/)
+docs/references/academic_pdfs/**/*.pdf
+
+# Trained model binaries & experiment artifacts
+models/*.pkl
+models/*.joblib
+models/*.pt
+models/*.pth
+models/*.h5
+models/*.keras
+models/*.onnx
+mlruns/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db

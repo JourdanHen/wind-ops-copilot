@@ -1,0 +1,137 @@
+# Roteiro e Acompanhamento do Projeto — Wind Ops Copilot (`M0` → `M6`)
+
+> Documento vivo de acompanhamento técnico, validação de etapas (*Exit Gates*) e definição final do entregável (**Definition of Done**) do projeto **Wind Ops Copilot**.
+>
+> **Regra de manutenção:** Ao concluir um marco, marque os checkboxes `[x]`, atualize o status na tabela de **Onde Estamos Agora** e registre uma linha no **Diário de Progresso**.
+
+---
+
+## Onde Estamos Agora
+
+- **Posição Atual:** **`M0 Concluído — Fundação, CARE to Compare v6 (Wind Farm A), Acervo Acadêmico em .md e Contratos`**
+- **Próxima Etapa:** **`M1` — Ambiente Python 3.12 (`uv`), EDA do Wind Farm A, Pré-processamento Físico e Simulador SCADA (`10 min`)**
+
+| Marco | Etapa | Status | Progresso | Entregável-Chave |
+| :---: | :--- | :---: | :---: | :--- |
+| **`M0`** | Fundação, CARE v6 (WF-A), 8 `.md` Acadêmicos e FMEAs | ✅ Concluído | `100%` | `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs, 8 `.md` acadêmicos, 22 datasets WF-A + 5 samples |
+| **`M1`** | Ambiente (`uv`), EDA, Limpeza SCADA e Replay `10 min` | ⏳ Pendente | `0%` | `.venv` Python 3.12, `loader.py`, `preprocessor.py`, `stream.py`, `01_eda_wind_farm_a.ipynb` |
+| **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ⏳ Pendente | `0%` | `nbm_model.py`, `care_eval.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` |
+| **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ⏳ Pendente | `0%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) |
+| **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ⏳ Pendente | `0%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` |
+| **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ⏳ Pendente | `0%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) |
+| **`M6`** | Hardening, CI GitHub Actions, Guia de Expansão (WF-B/C) | ⏳ Pendente | `0%` | `.github/workflows/ci.yml`, `EXPANSION_GUIDE.md`, testes E2E e release `v1.0.0` |
+
+---
+
+## 1. Definição Final do Entregável do Projeto (*Definition of Done* — `v1.0.0`)
+
+O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável) quando os **5 pilares abaixo** estiverem integrados, testados automaticamente e demonstráveis ponta a ponta a partir de um clone limpo do repositório:
+
+1. **Pipeline SCADA Reprodutível & Anti-Leakage (`Camada 1` — `src/wind_ops_copilot/replay/`):**
+   - Leitura padronizada dos 22 sub-datasets do **Wind Farm A** (**CARE to Compare v6**, `zenodo.15846963`) com mapeamento semântico legível das 81 features (`feature_description.csv`).
+   - Separação cronológica estrita (`train` filtrado por `status_type_id in {0, 2}` dividido em `80% fit / 20% calibração` vs. `prediction` intocado), transformação trigonométrica ($\sin\theta, \cos\theta$) dos 4 sensores angulares e diagnóstico de integridade `ScadaQualityStatus`.
+   - Simulador causal de telemetria em passos de `10 minutos` (e agregação diária rápida) com zero *look-ahead*.
+2. **Motor NBM Auditado no Benchmark Oficial `CARE Score` (`Camada 2A` — `src/wind_ops_copilot/detection/`):**
+   - Modelo de Comportamento Normal (**Undercomplete Autoencoder** benchmarked contra **PCA Conformal Cronológico** e **Isolation Forest**) treinado exclusivamente em operação saudável.
+   - Avaliação completa e auditável nos **22 eventos do Wind Farm A** usando a fórmula oficial ($\text{CARE} = \frac{\bar{C} + \bar{E} + R + 2\bar{A}}{5}$ com `ignore_normal_index=True` na predição do WF-A), registrando `Coverage`, `Accuracy`, `Reliability`, `Earliness`, `CARE Score` final e antecedência mediana em dias (`models/care_benchmark_wfa.json`).
+3. **Explicabilidade Esparsa `ARCANA` + Máquina de Estados `Criticality / ISA-18.2` (`Camada 2B`):**
+   - Otimização **ARCANA** ($\alpha = 0,8$) identificando os *top-5* sensores causadores do desvio sem o efeito *smearing* do erro de reconstrução bruto, enriquecidos com $\Delta T$ acima do ambiente e tendência em $^\circ\text{C/dia}$.
+   - Contador recursivo `Criticality` acoplado ao Gate `ISA-18.2` (`PRE_WARNING >= 36`, `CONFIRMED_ALARM >= 72`, histerese `< 24` e *cooldown* de `6 h`), eliminando fadiga de alarmes e acionamentos repetidos de LLM.
+4. **Copiloto de O&M + Hybrid RAG Zero-Alucinação (`Camada 3` — `src/wind_ops_copilot/agent/`):**
+   - Índice híbrido (**`BM25` + vetorial denso com `RRF`**) sobre `knowledge_base/fmea/` indexado por cláusula `§X.Y`, código **RDS-PP** e tags SCADA.
+   - *Single Agent + Tool Calling* (`Pydantic v2`) gerando `CopilotDiagnosticReport` + `WorkOrderDraft` (checklist de campo, travas LOTO/energia armazenada obrigatórias, equipe recomendada, horas de reparo e custo de substituição evitado em `€` ancorados em *Carroll et al., 2016*), com **`100%` de citações verificadas** e **modo *fallback* determinístico offline**.
+5. **Painel Web de Saúde da Frota & Pacote de Portfólio (`Camada 4` — `src/wind_ops_copilot/api/` + `frontend/`):**
+   - Backend `FastAPI` + Frontend `React 19 + TypeScript + Vite + Tailwind CSS v4` em **tema claro editorial *Clean Wind Energy***.
+   - Visualização interativa dos 5 cenários canônicos do Wind Farm A (`Gearbox`, `Generator Bearing`, `Hydraulic Group`, `Transformer` e `Normal`), curva de `Criticality` vs. janela real de falha, comparativo visual `ARCANA vs. Erro Bruto`, e card de Ordem de Serviço com drawer clicável dos FMEAs.
+   - CI GitHub Actions (`ruff` + `pytest` sobre `data/samples/` + `vite build`) 100% verde.
+
+---
+
+## 2. Roteiro Passo a Passo (`M0` → `M6`) e Critérios de Validação (*Exit Gates*)
+
+### `M0` — Fundação, CARE to Compare v6 (Wind Farm A), Acervo `.md` e Contratos ✅ Concluído
+
+- [x] Auditar a proposta original, corrigir a fórmula do `CARE Score` (peso `2x` em `Accuracy`), migrar para o **CARE to Compare v6** (`zenodo.15846963`) e consolidar [`docs/PROJECT_DEFINITION.md`](PROJECT_DEFINITION.md).
+- [x] Criar catálogo declarativo extensível [`configs/wind_farms_registry.yaml`](../configs/wind_farms_registry.yaml) cobrindo os 3 parques (`A` ativo; `B` e `C` *plug-and-play*) e todos os 22 eventos reais do Wind Farm A mapeados por subsistema RDS-PP + loader [`src/wind_ops_copilot/registry.py`](../src/wind_ops_copilot/registry.py).
+- [x] Definir contratos `Pydantic v2` entre camadas em [`src/wind_ops_copilot/schemas.py`](../src/wind_ops_copilot/schemas.py).
+- [x] Clonar `AEFDI/EnergyFaultDetector` e `sltzgs/OpenWindSCADA` em `external/`, extrair os **22 datasets completos do Wind Farm A** em `data/raw/CARE_To_Compare/` e gerar **5 amostras leves** em `data/samples/wind_farm_a/` para CI.
+- [x] Baixar os **8 artigos acadêmicos Open Access essenciais** e convertê-los via subagentes em **8 sínteses `.md` estruturadas** em [`docs/references/academic_md/`](references/academic_md/README.md) + [`docs/LITERATURE_GUIDE.md`](LITERATURE_GUIDE.md).
+- [x] Escrever os **5 documentos FMEA / O&M** (`FMEA-00` a `FMEA-04` + template) em `knowledge_base/fmea/`.
+- [x] Criar scripts idempotentes ([`scripts/setup_care_resources.ps1`](../scripts/setup_care_resources.ps1) e [`scripts/download_care_v6.py`](../scripts/download_care_v6.py)) e validar [`tests/test_registry_and_samples.py`](../tests/test_registry_and_samples.py) com `pytest` e `ruff`.
+
+**Como validar `M0`:**
+- `Get-ChildItem docs/references/academic_md/*.md` lista 9 arquivos (`README.md` + 8 sínteses técnicas).
+- `pytest tests -v` e `ruff check src tests scripts` passam 100% verdes.
+
+---
+
+### `M1` — Ambiente Python 3.12 (`uv`), EDA do Wind Farm A, Pré-processamento e Replay `10 min` (Camada 1)
+
+- [ ] Provisionar `.venv` Python `3.12` local com `uv` (`uv venv --python 3.12 .venv` + `uv pip install -e ".[nbm,viz,dev]"`).
+- [ ] Implementar `src/wind_ops_copilot/replay/loader.py` (carregamento de `event_info.csv`, `feature_description.csv`, datasets `train`/`prediction` e separação cronológica `80/20` *anti-leakage* dentro do treino saudável `status_type_id in {0, 2}`).
+- [ ] Implementar `src/wind_ops_copilot/replay/preprocessor.py` (checagem `ScadaQualityStatus`, descarte `> 20% NaN`, projeção $\sin/\cos$ nos 4 ângulos, tratamento de `Min/Max/Std` implausíveis e `StandardScaler` ajustado estritamente no bloco `fit`).
+- [ ] Implementar `src/wind_ops_copilot/replay/stream.py` (replay causal passo a passo a `10 min` e janelas diárias).
+- [ ] Executar `notebooks/01_eda_wind_farm_a.ipynb` e testes `tests/test_replay_and_preprocessing.py`.
+
+**Critério de Validação (*Exit Gate* `M1`):**
+- Zero vazamento de estatísticas da janela `prediction` ou do bloco `calibration` para o `fit`; ângulos `0°` e `360°` produzem distância euclidiana zero após transformação $\sin/\cos$.
+
+---
+
+### `M2` — Motor NBM (Autoencoder vs. Baselines) e Benchmark Oficial `CARE Score` (Camada 2A)
+
+- [ ] Implementar `src/wind_ops_copilot/detection/nbm_model.py` (Autoencoder *undercomplete* em PyTorch / NumPy + distância de Mahalanobis regularizada / RMSE e calibração de limiar no bloco cronológico disjunto, mais comparadores `Conformal PCA` e `Isolation Forest`).
+- [ ] Implementar `src/wind_ops_copilot/detection/care_score.py` (validação cruzada contra `CAREScore` oficial do `EnergyFaultDetector`, garantindo `ignore_normal_index=True` no Wind Farm A).
+- [ ] Treinar e avaliar nos **22 sub-datasets completos do Wind Farm A**, salvando `models/care_benchmark_wfa.json` e `notebooks/02_nbm_and_care_score.ipynb`.
+
+**Critério de Validação (*Exit Gate* `M2`):**
+- `care_score.py` reproduz exatamente (erro `< 1e-9`) a matemática oficial do `EnergyFaultDetector` em testes sintéticos e reais; `Accuracy` nos 10 eventos normais `> 0,80` (sem penalidade de corte) e `CARE Score` do Autoencoder superior aos baselines triviais e `PCA` global.
+
+---
+
+### `M3` — Causa Raiz `ARCANA` + Contador `Criticality` & Gate `ISA-18.2` (Camada 2B)
+
+- [ ] Implementar `src/wind_ops_copilot/detection/arcana.py` (otimização iterativa Adam da perda $(1-\alpha)\frac{1}{2}\|x_c - \text{AE}(x_c)\|_2 + \alpha\|x_{\text{bias}}\|_1$ com $\alpha = 0,8$, retornando `ArcanaSensorAttribution` e inferência determinística do subsistema afetado).
+- [ ] Implementar `src/wind_ops_copilot/detection/alarm_gate.py` (`Criticality` oficial + máquina de estados `NORMAL -> PRE_WARNING (36) -> CONFIRMED_ALARM (72)` com histerese e *cooldown*).
+- [ ] Validar `tests/test_arcana_and_alarm_gate.py` provando isolamento correto do sensor defeituoso (superior ao erro de reconstrução bruto) nos 4 subsistemas de falha do Wind Farm A.
+
+**Critério de Validação (*Exit Gate* `M3`):**
+- Em anomalias injetadas e nos eventos reais `72` (Gearbox), `0` (Generator Bearing), `22` (Hydraulic) e `68` (Transformer), o *top-1/top-2* do `ARCANA` aponta para os sensores físicos primários do subsistema correspondente, e picos isolados de ruído não disparam `CONFIRMED_ALARM`.
+
+---
+
+### `M4` — Hybrid RAG (`BM25 + Dense RRF`) sobre FMEAs e Copiloto de O&M (Camada 3)
+
+- [ ] Implementar `src/wind_ops_copilot/agent/rag.py` (*chunking* estruturado por seção `§X.Y` em `knowledge_base/fmea/` + busca híbrida `BM25Okapi + Dense LSA` com fusão `RRF` e filtro por `subsystem_key` / `rds_pp_code`).
+- [ ] Implementar `src/wind_ops_copilot/agent/tools.py` (`inspect_scada_quality`, `explain_arcana_root_cause`, `retrieve_fmea_procedure`, `emit_om_diagnostic_report` e `verify_report_compliance`).
+- [ ] Implementar `src/wind_ops_copilot/agent/copilot.py` (`WindOpsCopilot` com suporte `Gemini`/`OpenAI` e *fallback* determinístico 100% offline), `evals/golden_scenarios.json` e `tests/test_agent_rag.py`.
+
+**Critério de Validação (*Exit Gate* `M4`):**
+- `100%` dos laudos passam no contrato `CopilotDiagnosticReport`, citam seções reais existentes em `knowledge_base/fmea/` e incluem obrigatoriamente as travas críticas (`FMEA-01 §3.1` derating Gearbox, `FMEA-02 §3.1` vedação/graxa Gerador, `FMEA-03 §3.1` despressurização `160–250 bar` de acumuladores e `FMEA-04 §3.1` LOTO + aterramento AT).
+
+---
+
+### `M5` — API Streaming (`FastAPI`) e Painel de Saúde da Frota (`React 19`) (Camada 4)
+
+- [ ] Implementar `src/wind_ops_copilot/api/app.py` (`/api/health`, `/api/benchmark`, `/api/scenarios`, `/api/fmea/{doc_id}`, `/api/diagnose`, stream SSE `/api/stream` e montagem estática de `frontend/dist`).
+- [ ] Construir `frontend/` (`React 19 + TypeScript + Vite + Tailwind CSS v4`, tema claro editorial *Clean Wind Energy*):
+  - Seletor dos 5 cenários canônicos do Wind Farm A + controles de replay (`Play/Pause`, velocidade, *Jump to Pre-Fault*).
+  - Gráfico temporal sincronizado (sensores térmicos/potência + curva `Criticality` com faixas `36`/`72` e janela real `event_start..event_end`).
+  - Gráfico comparativo de barras `ARCANA Attribution vs. Raw Reconstruction Error`.
+  - Painel do Copiloto O&M com Ordem de Serviço estruturada (`RDS-PP`, equipe, horas, custo evitado em `€`) e drawer clicável para auditoria literal do FMEA.
+
+---
+
+### `M6` — Hardening, CI GitHub Actions, Documentação Final e Guia de Expansão (`WF-B / WF-C`)
+
+- [ ] Criar `.github/workflows/ci.yml` (`ruff` + `pytest` sobre `data/samples/` + `tsc && vite build`).
+- [ ] Documentar `docs/EXPANSION_GUIDE.md` + teste automatizado de expansão *plug-and-play* para ativar `CONVERTER_COOLING` e `Wind Farm B / C`.
+- [ ] Atualizar `README.md` com resultados finais auditados do `CARE Score`, screenshots do Painel de Saúde da Frota e publicar release `v1.0.0` no GitHub.
+
+---
+
+## 3. Diário de Progresso (*Changelog Interno de Marcos*)
+
+| Data | Marco | Resumo do Avanço |
+| :---: | :---: | :--- |
+| `2026-12-29` | **`M0`** | Fundação concluída: proposta original auditada (fórmula oficial do `CARE Score` com peso `2x` em `Accuracy` corrigida; atualização de Zenodo v3 para **CARE v6 `15846963`**; inclusão de `ARCANA`, `Transformer` e `ignore_normal_index=True` no WF-A); clonados `EnergyFaultDetector` e `OpenWindSCADA`; extraídos os 22 datasets reais do Wind Farm A + 5 samples leves; baixados e convertidos em `.md` os 8 artigos Open Access essenciais via subagentes; criados `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs (`FMEA-00..04`) e testes iniciais `pytest` + `ruff` verdes. |

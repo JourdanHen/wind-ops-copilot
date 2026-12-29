@@ -1,0 +1,254 @@
+# ==============================================================================
+# Catálogo Declarativo de Parques Eólicos, Sensores SCADA e Subsistemas O&M
+# Baseado no Benchmark Oficial CARE to Compare v6 (Zenodo 15846963 / Gück et al., 2024)
+# ==============================================================================
+# Para expandir o sistema para novos subsistemas ou para os parques offshore B e C,
+# basta ativar `enabled: true` no bloco correspondente e incluir o FMEA/SOP em
+# `knowledge_base/fmea/` — zero alteração estrutural no pipeline.
+
+dataset:
+  name: "CARE to Compare"
+  version: "6.0"
+  zenodo_record_id: "15846963"
+  concept_doi: "10.5281/zenodo.10958774"
+  version_doi: "10.5281/zenodo.15846963"
+  raw_path: "data/raw/CARE_To_Compare"
+  samples_path: "data/samples/wind_farm_a"
+  sampling_interval_minutes: 10
+  metadata_columns:
+    - time_stamp
+    - asset_id
+    - id
+    - train_test
+    - status_type_id
+
+# Configuração oficial do CARE Score (Gück et al., 2024 / EnergyFaultDetector)
+care_benchmark:
+  coverage_beta: 0.5
+  reliability_beta: 0.5
+  earliness_ws_decay_start: [1, 4]   # energy_fault_detector default (1/4); paper original descreve 1/2
+  criticality_threshold: 72          # 72 intervalos de 10 min = 12 h acumuladas de anomalia
+  weights:
+    coverage: 1.0
+    earliness: 1.0
+    reliability: 1.0
+    accuracy: 2.0                    # Peso DOBRADO em Accuracy (operações normais) conforme paper oficial
+  normal_accuracy_floor: 0.50        # Se Accuracy média em eventos normais <= 0.50, CARE = Accuracy
+
+# Máquina de estados operacional anti-fadiga (Criticality + ISA-18.2)
+alarm_gate:
+  pre_warning_criticality: 36        # 6 h acumuladas -> Pré-alerta amarelo (monitoramento assistido)
+  confirmed_alarm_criticality: 72    # 12 h acumuladas -> Alarme confirmado (aciona Agente RAG 1x)
+  clear_hysteresis_criticality: 24   # Retorna ao estado normal somente abaixo de 24 (histerese)
+  cooldown_steps: 36                 # 6 h (36 steps de 10 min) sem re-acionar LLM no mesmo episódio
+  arcana_alpha: 0.80                 # Peso L1 do ARCANA (Roelofs et al., 2021): esparso e focado na causa raiz
+  arcana_num_iter: 250
+
+# Catálogo dos 3 Parques Eólicos do CARE to Compare v6
+wind_farms:
+  A:
+    name: "Wind Farm A (Onshore Portugal — EDP Base)"
+    enabled: true
+    mvp_phase: 1
+    environment: "onshore"
+    turbines_count: 5
+    asset_ids: [0, 10, 11, 13, 21]
+    datasets_count: 22
+    anomaly_events_count: 12
+    normal_events_count: 10
+    total_columns: 86
+    sensor_features_count: 81
+    train_normal_status_ids: [0, 2]  # 0 = Normal Operation, 2 = Idling
+    ignore_normal_index_in_eval: true # Regra oficial WF-A: status_type_id filtra treino, mas é ignorado no CARE Score
+    prefer_avg_statistics_only: false
+    angle_sensors:
+      - sensor_1   # Wind absolute direction [deg]
+      - sensor_2   # Wind relative direction [deg]
+      - sensor_5   # Pitch angle [deg] -> converter sin/cos (evita salto 0° <-> 360°)
+      - sensor_42  # Nacelle direction [deg]
+    energy_integral_sensors:
+      - sensor_44  # Active power - generator disconnected [Wh]
+      - sensor_45  # Active power - generator connected in delta [Wh]
+      - sensor_46  # Active power - generator connected in star [Wh]
+      - sensor_47  # Reactive power - generator disconnected [VArh]
+      - sensor_48  # Reactive power - generator connected in delta [VArh]
+      - sensor_49  # Reactive power - generator connected in star [VArh]
+      - sensor_50  # Total active power [Wh]
+      - sensor_51  # Total reactive power [VArh]
+    known_noisy_minmaxstd_sensors:
+      - sensor_5   # Pitch angle (angle wrapping em min/max/std)
+      - sensor_31  # Grid reactive power (Issues 1 e 3 documentadas no Zenodo v6)
+
+  B:
+    name: "Wind Farm B (Offshore Germany — North Sea)"
+    enabled: false
+    mvp_phase: 2
+    environment: "offshore"
+    turbines_count: 9
+    asset_ids: []
+    datasets_count: 15
+    anomaly_events_count: 6
+    normal_events_count: 9
+    total_columns: 257
+    sensor_features_count: 252
+    train_normal_status_ids: [0, 2]
+    ignore_normal_index_in_eval: false
+    prefer_avg_statistics_only: true  # Recomendação oficial Zenodo v6: >50% de Min/Max/Std corrompidos no WF-B
+    angle_sensors: []
+    energy_integral_sensors: []
+    known_noisy_minmaxstd_sensors: []
+
+  C:
+    name: "Wind Farm C (Offshore Germany — North Sea)"
+    enabled: false
+    mvp_phase: 3
+    environment: "offshore"
+    turbines_count: 22
+    asset_ids: []
+    datasets_count: 58
+    anomaly_events_count: 27
+    normal_events_count: 31
+    total_columns: 957
+    sensor_features_count: 952
+    train_normal_status_ids: [0, 2]
+    ignore_normal_index_in_eval: false
+    prefer_avg_statistics_only: true
+    angle_sensors: []
+    energy_integral_sensors: []
+    known_noisy_minmaxstd_sensors: []
+
+# Catálogo Extensível de Subsistemas e Modos de Falha (RDS-PP / IEC 61400-25 + Carroll et al., 2016)
+subsystems:
+  NORMAL:
+    code: "NORM-00"
+    rds_pp_code: "WT-00"
+    name_en: "Normal Healthy Operation"
+    name_pt: "Operação Normal Saudável"
+    enabled: true
+    mvp_phase: 1
+    default_severity: "NORMAL"
+    wfa_event_ids: [3, 13, 14, 17, 24, 25, 38, 69, 71, 92]
+    demo_sample_event_id: 25
+    primary_sensors:
+      - wind_speed_3_avg
+      - power_30_avg
+      - sensor_52_avg
+      - sensor_0_avg
+    physical_signature: "Resíduos térmicos, elétricos e hidráulicos estacionários dentro do subespaço normal para o regime de vento, rotação e temperatura ambiente."
+    fmea_file: "FMEA-00-Qualidade-Sinal-SCADA.md"
+    om_benchmark_eur: { minor_repair: 0, major_repair: 0, major_replacement: 0 }
+    om_repair_hours: { minor_repair: 0, major_repair: 0, major_replacement: 0 }
+
+  GEARBOX:
+    code: "SUB-GBX"
+    rds_pp_code: "MDK10"
+    name_en: "Gearbox & High-Speed Shaft Bearing"
+    name_pt: "Caixa de Engrenagens (Multiplicadora e Mancal HSS)"
+    enabled: true
+    mvp_phase: 1
+    default_severity: "CRITICAL"
+    wfa_event_ids: [10, 51, 72]
+    demo_sample_event_id: 72
+    primary_sensors:
+      - sensor_11_avg  # Temperature in gearbox bearing on high speed shaft [°C]
+      - sensor_12_avg  # Temperature oil in gearbox [°C]
+      - sensor_52_avg  # Rotor rpm [rpm]
+      - sensor_18_avg  # Generator rpm [rpm]
+      - power_30_avg   # Grid power [kW]
+      - sensor_0_avg   # Ambient temperature [°C]
+    physical_signature: "Elevação progressiva de ΔT no mancal do eixo de alta velocidade (sensor_11_avg) e óleo lubrificante (sensor_12_avg) desacoplada da carga elétrica e da temperatura ambiente."
+    fmea_file: "FMEA-01-Caixa-Engrenagens.md"
+    om_benchmark_eur: { minor_repair: 125, major_repair: 2500, major_replacement: 230000 }
+    om_repair_hours: { minor_repair: 8, major_repair: 22, major_replacement: 231 }
+
+  GENERATOR_BEARING:
+    code: "SUB-GEN-BRG"
+    rds_pp_code: "MKA10"
+    name_en: "Generator Bearings (Drive-End / Non-Drive-End)"
+    name_pt: "Rolamentos do Gerador (DE / NDE)"
+    enabled: true
+    mvp_phase: 1
+    default_severity: "HIGH"
+    wfa_event_ids: [0, 40]
+    demo_sample_event_id: 0
+    primary_sensors:
+      - sensor_13_avg  # Temperature in generator bearing 2 (Drive End) [°C]
+      - sensor_14_avg  # Temperature in generator bearing 1 (Non-Drive End) [°C]
+      - sensor_15_avg  # Stator windings phase 1 [°C]
+      - sensor_16_avg  # Stator windings phase 2 [°C]
+      - sensor_17_avg  # Stator windings phase 3 [°C]
+      - sensor_18_avg  # Generator rpm [rpm]
+      - sensor_19_avg  # Split ring chamber temperature [°C]
+    physical_signature: "Assimetria térmica crescente entre os mancais DE (sensor_13_avg) e NDE (sensor_14_avg) proporcional à rotação (sensor_18_avg), precedendo superaquecimento de estator."
+    fmea_file: "FMEA-02-Rolamento-Gerador.md"
+    om_benchmark_eur: { minor_repair: 160, major_repair: 3500, major_replacement: 60000 }
+    om_repair_hours: { minor_repair: 7, major_repair: 24, major_replacement: 81 }
+
+  HYDRAULIC_GROUP:
+    code: "SUB-HYD-PIT"
+    rds_pp_code: "MDA20 / YAA10"
+    name_en: "Hydraulic Group & Pitch Actuation System"
+    name_pt: "Grupo Hidráulico e Sistema de Pitch"
+    enabled: true
+    mvp_phase: 1
+    default_severity: "HIGH"
+    wfa_event_ids: [22, 26, 42, 45, 73, 84]
+    demo_sample_event_id: 22
+    primary_sensors:
+      - sensor_41_avg  # Temperature oil in hydraulic group [°C]
+      - sensor_5_avg   # Pitch angle [deg]
+      - sensor_5_std   # Pitch angle std [deg]
+      - sensor_6_avg   # Temperature in the hub controller [°C]
+      - sensor_43_avg  # Nacelle temperature [°C]
+      - wind_speed_3_avg
+    physical_signature: "Aquecimento anômalo do óleo da unidade hidráulica (sensor_41_avg) por ciclagem excessiva de bomba, perda de pré-carga de acumulador de N2 ou fuga interna em válvula proporcional de pitch."
+    fmea_file: "FMEA-03-Grupo-Hidraulico-Pitch.md"
+    om_benchmark_eur: { minor_repair: 210, major_repair: 1900, major_replacement: 14000 }
+    om_repair_hours: { minor_repair: 9, major_repair: 19, major_replacement: 25 }
+
+  TRANSFORMER:
+    code: "SUB-TRAFO"
+    rds_pp_code: "BAA10"
+    name_en: "High-Voltage Power Transformer"
+    name_pt: "Transformador de Potência (AT/MT)"
+    enabled: true
+    mvp_phase: 1
+    default_severity: "CRITICAL"
+    wfa_event_ids: [68]
+    demo_sample_event_id: 68
+    primary_sensors:
+      - sensor_38_avg  # Temperature in HV transformer phase L1 [°C]
+      - sensor_39_avg  # Temperature in HV transformer phase L2 [°C]
+      - sensor_40_avg  # Temperature in HV transformer phase L3 [°C]
+      - sensor_23_avg  # Averaged current in phase 1 [A]
+      - sensor_24_avg  # Averaged current in phase 2 [A]
+      - sensor_25_avg  # Averaged current in phase 3 [A]
+      - power_30_avg   # Grid power [kW]
+    physical_signature: "Desequilíbrio térmico trifásico entre fases L1/L2/L3 (sensor_38_avg..40_avg) ou deriva térmica na célula do transformador acima da curva esperada para a corrente de carga."
+    fmea_file: "FMEA-04-Transformador-HV.md"
+    om_benchmark_eur: { minor_repair: 95, major_repair: 2300, major_replacement: 70000 }
+    om_repair_hours: { minor_repair: 7, major_repair: 26, major_replacement: 120 }
+
+  CONVERTER_COOLING:
+    code: "SUB-CNV-VCS"
+    rds_pp_code: "MKY10"
+    name_en: "Power Converter & VCS Cooling Circuit"
+    name_pt: "Conversor de Potência (IGBTs) e Circuito de Arrefecimento VCS"
+    enabled: false
+    mvp_phase: 2
+    default_severity: "HIGH"
+    wfa_event_ids: []
+    demo_sample_event_id: null
+    primary_sensors:
+      - sensor_8_avg
+      - sensor_9_avg
+      - sensor_10_avg
+      - sensor_20_avg
+      - sensor_21_avg
+      - sensor_35_avg
+      - sensor_36_avg
+      - sensor_37_avg
+    physical_signature: "Deriva térmica na água de arrefecimento VCS (sensor_10_avg), indutores ou módulos IGBT do inversor lado rede/rotor."
+    fmea_file: null
+    om_benchmark_eur: { minor_repair: 240, major_repair: 5300, major_replacement: 13000 }
+    om_repair_hours: { minor_repair: 7, major_repair: 14, major_replacement: 57 }

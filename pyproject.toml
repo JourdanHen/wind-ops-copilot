@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wind-ops-copilot"
+version = "0.1.0"
+description = "End-to-end wind turbine early fault detection (NBM + ARCANA + CARE Score) and Agentic Hybrid RAG O&M Copilot on CARE to Compare v6"
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+license = { text = "MIT" }
+authors = [
+    { name = "Jourdan Henrique Martins Pereira", email = "jourdan.hen@gmail.com" },
+]
+keywords = [
+    "care-to-compare",
+    "wind-turbine",
+    "scada",
+    "predictive-maintenance",
+    "normal-behavior-modeling",
+    "autoencoder",
+    "arcana",
+    "agentic-rag",
+    "fmea",
+    "renewable-energy",
+]
+dependencies = [
+    "numpy>=1.26.4",
+    "scipy>=1.15.0",
+    "pandas>=2.2.3",
+    "pyarrow>=20.0.0",
+    "scikit-learn>=1.6.1",
+    "lightgbm>=4.5.0",
+    "pydantic>=2.11.0",
+    "pyyaml>=6.0.2",
+    "rank-bm25>=0.2.2",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+nbm = [
+    "torch>=2.5.0",
+    "energy-fault-detector>=0.5.0",
+]
+agent = [
+    "google-genai>=1.5.0",
+    "openai>=1.65.0",
+]
+viz = [
+    "matplotlib>=3.10.0",
+    "seaborn>=0.13.2",
+    "plotly>=6.0.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.11.0",
+    "ipykernel>=6.29.5",
+    "jupyter>=1.1.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
