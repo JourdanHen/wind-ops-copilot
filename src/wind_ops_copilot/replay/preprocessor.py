@@ -79,7 +79,12 @@ def audit_scada_quality(
     if frozen:
         notes_parts.append(f"{len(frozen)} sensores constantes/congelados")
     if inconsistent:
-        notes_parts.append(f"Min/Max/Std implausíveis (>5%) em: {', '.join(inconsistent)}")
+        if len(inconsistent) > 5:
+            notes_parts.append(
+                f"Min/Max/Std ruidosos em {len(inconsistent)} canais brutos (mitigado: pipeline Avg-only)"
+            )
+        else:
+            notes_parts.append(f"Min/Max/Std implausíveis (>5%) em: {', '.join(inconsistent)}")
 
     return ScadaQualityStatus(
         missing_ratio=round(overall_missing, 6),

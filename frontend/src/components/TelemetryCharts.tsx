@@ -33,25 +33,59 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
   const primaryCol = meta.primary_thermal_sensor;
   const auxCols = Object.keys(telemetry_sensors).filter((c) => c !== primaryCol);
 
-  const allThermalVals = [
-    ...Object.keys(telemetry_sensors).flatMap((c) =>
-      points.map((p) => p.sensors[c]).filter((v): v is number => v !== null && Number.isFinite(v)),
-    ),
-    ...points
-      .map((p) => p.expected_primary_temp)
-      .filter((v): v is number => v !== null && Number.isFinite(v)),
-  ];
+  const obsThermalVals = Object.keys(telemetry_sensors).flatMap((c) =>
+    points.map((p) => p.sensors[c]).filter((v): v is number => v !== null && Number.isFinite(v)),
+  );
+  const obsMin = obsThermalVals.length ? Math.min(...obsThermalVals) : 0;
+  const obsMax = obsThermalVals.length ? Math.max(...obsThermalVals) : 100;
+  const clampedExpectedVals = points
+    .map((p) => p.expected_primary_temp)
+    .filter((v): v is number => v !== null && Number.isFinite(v))
+    .map((v) => Math.max(obsMin - 12, Math.min(obsMax + 12, v)));
+  const allThermalVals = [...obsThermalVals, ...clampedExpectedVals];
 
   const tMin = allThermalVals.length ? Math.floor(Math.min(...allThermalVals) - 3) : 0;
   const tMax = allThermalVals.length ? Math.ceil(Math.max(...allThermalVals) + 3) : 100;
   const tSpan = Math.max(1, tMax - tMin);
-  const yTemp = (v: number) => pad.t + (1 - (v - tMin) / tSpan) * (hTop - pad.t - pad.b);
+  const yTemp = (v: number) =>
+    pad.t + (1 - (Math.max(tMin, Math.min(tMax, v)) - tMin) / tSpan) * (hTop - pad.t - pad.b);
 
   const maxCrit = Math.max(
     thresholds.confirmed_alarm_criticality + 18,
     ...points.map((p) => p.criticality),
   );
   const yCrit = (v: number) => pad.t + (1 - v / Math.max(1, maxCrit)) * (hBot - pad.t - pad.b);
+
+  const critGridTicks = Array.from(
+    new Set(
+      maxCrit > 300
+        ? [
+            0,
+            thresholds.pre_warning_criticality,
+            thresholds.confirmed_alarm_criticality,
+            Math.round(maxCrit / 2),
+            maxCrit,
+          ]
+        : [0, thresholds.pre_warning_criticality, thresholds.confirmed_alarm_criticality, maxCrit],
+    ),
+  );
+  const critLabelPriority = [
+    thresholds.confirmed_alarm_criticality,
+    maxCrit,
+    0,
+    thresholds.pre_warning_criticality,
+    Math.round(maxCrit / 2),
+  ];
+  const acceptedLabelYs: number[] = [];
+  const visibleCritLabels = new Set<number>();
+  for (const tick of critLabelPriority) {
+    if (!critGridTicks.includes(tick)) continue;
+    const y = yCrit(tick);
+    if (acceptedLabelYs.every((prevY) => Math.abs(prevY - y) >= 12)) {
+      acceptedLabelYs.push(y);
+      visibleCritLabels.add(tick);
+    }
+  }
 
   const buildPath = (vals: (number | null)[], yFn: (v: number) => number) => {
     let d = "";
@@ -247,33 +281,38 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
             />
           )}
 
-          {[0, thresholds.pre_warning_criticality, thresholds.confirmed_alarm_criticality, maxCrit].map(
-            (val) => {
-              const y = yCrit(val);
-              const stroke =
-                val === thresholds.confirmed_alarm_criticality
-                  ? "#DC2626"
-                  : val === thresholds.pre_warning_criticality
-                    ? "#D97706"
-                    : "#E2E8F0";
-              return (
-                <g key={val}>
-                  <line
-                    x1={pad.l}
-                    y1={y}
-                    x2={width - pad.r}
-                    y2={y}
-                    stroke={stroke}
-                    strokeWidth={val === 36 || val === 72 ? 1.2 : 1}
-                    strokeDasharray={val === 0 ? undefined : "4 3"}
-                  />
+          {critGridTicks.map((val) => {
+            const y = yCrit(val);
+            const stroke =
+              val === thresholds.confirmed_alarm_criticality
+                ? "#DC2626"
+                : val === thresholds.pre_warning_criticality
+                  ? "#D97706"
+                  : "#E2E8F0";
+            return (
+              <g key={val}>
+                <line
+                  x1={pad.l}
+                  y1={y}
+                  x2={width - pad.r}
+                  y2={y}
+                  stroke={stroke}
+                  strokeWidth={
+                    val === thresholds.pre_warning_criticality ||
+                    val === thresholds.confirmed_alarm_criticality
+                      ? 1.2
+                      : 1
+                  }
+                  strokeDasharray={val === 0 ? undefined : "4 3"}
+                />
+                {visibleCritLabels.has(val) && (
                   <text x={pad.l - 6} y={y + 3} textAnchor="end" fontSize="10" fill="#64748B">
                     {val}
                   </text>
-                </g>
-              );
-            },
-          )}
+                )}
+              </g>
+            );
+          })}
 
           <path d={critPath} fill="none" stroke="#0F4C81" strokeWidth={2.2} />
 

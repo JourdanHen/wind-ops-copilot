@@ -8,7 +8,7 @@ Você pode expandir o sistema para **novos subsistemas** (ex.: `CONVERTER_COOLIN
 
 ## 1. Como Ativar um Novo Subsistema (Ex.: `CONVERTER_COOLING` — `MKY10`)
 
-1. **Crie o documento FMEA** em `knowledge_base/fmea/FMEA-05-Conversor-VCS.md` seguindo [`TEMPLATE-FMEA.md`](../knowledge_base/fmea/TEMPLATE-FMEA.md), contendo:
+1. **Crie o documento FMEA** em `knowledge_base/fmea/FMEA-05-Conversor-VCS.md` seguindo [`_TEMPLATE-FMEA-Novo-Subsistema.md`](../knowledge_base/fmea/_TEMPLATE-FMEA-Novo-Subsistema.md), contendo:
    - Frontmatter YAML com `doc_id: FMEA-05`, `subsystem_key: CONVERTER_COOLING`, `rds_pp_code: MKY10` e `primary_tags: [sensor_10_avg, sensor_8_avg, sensor_9_avg, ...]`.
    - Cláusula de trava de segurança `- **3.1 [FMEA-05 §3.1]** ...` e checklist `- **3.2..3.4**`.
 2. **Ative o subsistema no YAML** (`configs/wind_farms_registry.yaml`):

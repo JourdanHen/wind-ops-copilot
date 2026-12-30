@@ -19,6 +19,7 @@ MANDATORY_SAFETY_CLAUSE: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "GENERATOR_BEARING": ("FMEA-02", "§3.1", ("graxa", "loto", "proibido")),
     "HYDRAULIC_GROUP": ("FMEA-03", "§3.1", ("160", "250 bar", "despressurização", "acumuladores")),
     "TRANSFORMER": ("FMEA-04", "§3.1", ("loto", "aterramento", "alta tensão", "proibido")),
+    "CONVERTER_COOLING": ("FMEA-05", "§3.1", ("loto", "capacitores", "barramento dc", "proibido")),
 }
 
 

@@ -81,11 +81,11 @@ wind_farms:
 
   B:
     name: "Wind Farm B (Offshore Germany — North Sea)"
-    enabled: false
+    enabled: true
     mvp_phase: 2
     environment: "offshore"
     turbines_count: 9
-    asset_ids: []
+    asset_ids: [0, 2, 5, 6, 7, 11, 12, 13, 14]
     datasets_count: 15
     anomaly_events_count: 6
     normal_events_count: 9
@@ -94,17 +94,20 @@ wind_farms:
     train_normal_status_ids: [0, 2]
     ignore_normal_index_in_eval: false
     prefer_avg_statistics_only: true  # Recomendação oficial Zenodo v6: >50% de Min/Max/Std corrompidos no WF-B
-    angle_sensors: []
+    angle_sensors:
+      - sensor_4   # Absolute wind direction [deg]
+      - sensor_10  # Pitch angle [deg]
+      - sensor_21  # Nacelle direction [deg]
     energy_integral_sensors: []
     known_noisy_minmaxstd_sensors: []
 
   C:
     name: "Wind Farm C (Offshore Germany — North Sea)"
-    enabled: false
+    enabled: true
     mvp_phase: 3
     environment: "offshore"
     turbines_count: 22
-    asset_ids: []
+    asset_ids: [2, 5, 12, 13, 14, 15, 16, 21, 23, 32, 33, 34, 35, 38, 42, 43, 44, 50, 52, 53, 55, 56]
     datasets_count: 58
     anomaly_events_count: 27
     normal_events_count: 31
@@ -113,7 +116,19 @@ wind_farms:
     train_normal_status_ids: [0, 2]
     ignore_normal_index_in_eval: false
     prefer_avg_statistics_only: true
-    angle_sensors: []
+    angle_sensors:
+      - sensor_16
+      - sensor_76
+      - sensor_100
+      - sensor_101
+      - sensor_102
+      - sensor_103
+      - sensor_104
+      - sensor_105
+      - sensor_123
+      - sensor_124
+      - sensor_125
+      - sensor_126
     energy_integral_sensors: []
     known_noisy_minmaxstd_sensors: []
 
@@ -234,7 +249,7 @@ subsystems:
     rds_pp_code: "MKY10"
     name_en: "Power Converter & VCS Cooling Circuit"
     name_pt: "Conversor de Potência (IGBTs) e Circuito de Arrefecimento VCS"
-    enabled: false
+    enabled: true
     mvp_phase: 2
     default_severity: "HIGH"
     wfa_event_ids: []
@@ -249,6 +264,6 @@ subsystems:
       - sensor_36_avg
       - sensor_37_avg
     physical_signature: "Deriva térmica na água de arrefecimento VCS (sensor_10_avg), indutores ou módulos IGBT do inversor lado rede/rotor."
-    fmea_file: null
+    fmea_file: "FMEA-05-Conversor-VCS.md"
     om_benchmark_eur: { minor_repair: 240, major_repair: 5300, major_replacement: 13000 }
     om_repair_hours: { minor_repair: 7, major_repair: 14, major_replacement: 57 }

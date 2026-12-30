@@ -1,3 +1,19 @@
+export interface FarmInfo {
+  farm_id: string;
+  name: string;
+  enabled: boolean;
+  environment: string;
+  turbines_count: number;
+  datasets_count: number;
+  anomaly_events_count: number;
+  normal_events_count: number;
+  total_columns: number;
+  prefer_avg_statistics_only: boolean;
+  ignore_normal_index_in_eval: boolean;
+  has_local_data: boolean;
+  has_benchmark: boolean;
+}
+
 export interface ScenarioSummary {
   event_id: number;
   asset_id: number;

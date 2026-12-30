@@ -34,8 +34,8 @@ def test_registry_loads_and_covers_all_22_wind_farm_a_events() -> None:
     assert weights["reliability"] == 1.0
     assert reg.care_benchmark["criticality_threshold"] == 72
 
-    # Wind Farm A ativo no MVP; B e C prontos para expansão plug-and-play
-    assert list(reg.active_wind_farms.keys()) == ["A"]
+    # Wind Farm A sempre ativo; B/C podem ser ativados plug-and-play
+    assert "A" in reg.active_wind_farms
     wfa = reg.wind_farms["A"]
     assert wfa.datasets_count == 22
     assert wfa.anomaly_events_count == 12
@@ -74,9 +74,10 @@ def test_sample_slices_and_metadata_exist_for_ci() -> None:
     assert (event_info["event_label"] == "normal").sum() == 10
     assert len(feat_desc) == 54
 
-    # Verifica os 5 cenários canônicos de demonstração rápida (Normal + 4 subsistemas de falha)
+    # Verifica os cenários canônicos de demonstração rápida (Normal + subsistemas com sample WF-A)
     for key, spec in reg.active_subsystems.items():
-        assert spec.demo_sample_event_id is not None
+        if spec.demo_sample_event_id is None:
+            continue
         sample_csv = samples_dir / "datasets" / f"{spec.demo_sample_event_id}.csv"
         assert sample_csv.exists(), f"Sample CSV ausente para {key}: {sample_csv}"
         df = pd.read_csv(sample_csv, sep=";")

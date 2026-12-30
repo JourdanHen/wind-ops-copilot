@@ -36,6 +36,7 @@ _PRIMARY_THERMAL_BY_SUBSYSTEM: dict[str, str] = {
     "GENERATOR_BEARING": "sensor_13_avg",
     "HYDRAULIC_GROUP": "sensor_41_avg",
     "TRANSFORMER": "sensor_40_avg",
+    "CONVERTER_COOLING": "sensor_10_avg",
     "NORMAL": "sensor_12_avg",
 }
 
@@ -44,6 +45,7 @@ _PLOT_SENSORS_BY_SUBSYSTEM: dict[str, list[str]] = {
     "GENERATOR_BEARING": ["sensor_13_avg", "sensor_14_avg", "sensor_0_avg"],
     "HYDRAULIC_GROUP": ["sensor_41_avg", "sensor_43_avg", "sensor_0_avg"],
     "TRANSFORMER": ["sensor_40_avg", "sensor_39_avg", "sensor_38_avg"],
+    "CONVERTER_COOLING": ["sensor_10_avg", "sensor_21_avg", "sensor_35_avg"],
     "NORMAL": ["sensor_12_avg", "sensor_13_avg", "sensor_0_avg"],
 }
 
@@ -64,6 +66,10 @@ _SCADA_DECISION_BY_SUBSYSTEM: dict[str, tuple[str, str]] = {
         "Inspeção Termográfica IR em Janela Oportuna (Pico Sub-Limiar: Crit=8 < 72)",
         "Falha elétrica rápida sem 12 h contínuas no SCADA 10-min; exigir LOTO AT + aterramento 3F.",
     ),
+    "CONVERTER_COOLING": (
+        "Parada com LOTO BT/MT + Descarga de Capacitores DC e Inspeção do Circuito VCS",
+        "Evita perda térmica dos IGBTs e substituição completa do conversor (€ 13.000).",
+    ),
     "NORMAL": (
         "Manter Geração Nominal Irrestrita (100% Disponível)",
         "Resíduos térmicos aderentes à curva esperada pelo Autoencoder NBM; zero intervenção de campo.",
@@ -82,30 +88,147 @@ class WindOpsRuntime:
             fmea_index=self.fmea_index,
             use_llm=False,
         )
-        self._timeline_cache: dict[int, dict[str, Any]] = {}
-        self._benchmark_events: dict[int, dict[str, Any]] = self._load_benchmark_lookup()
+        self._timeline_cache: dict[tuple[str, int], dict[str, Any]] = {}
+        self._benchmark_events: dict[str, dict[int, dict[str, Any]]] = {
+            fid: self._load_benchmark_lookup(fid) for fid in ("A", "B", "C")
+        }
 
     @staticmethod
-    def _load_benchmark_lookup() -> dict[int, dict[str, Any]]:
-        if not BENCHMARK_PATH.exists():
+    def _benchmark_path_for(wind_farm: str) -> Path:
+        return REPO_ROOT / "models" / f"care_benchmark_wf{wind_farm.lower()}.json"
+
+    @classmethod
+    def _load_benchmark_lookup(cls, wind_farm: str) -> dict[int, dict[str, Any]]:
+        path = cls._benchmark_path_for(wind_farm)
+        if not path.exists():
             return {}
-        data = json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
         per_ev = data.get("models", {}).get("autoencoder_rmse", {}).get("per_event", [])
         return {int(row["event_id"]): row for row in per_ev}
 
-    def canonical_scenarios(self) -> list[dict[str, Any]]:
-        """Retorna o Mapa de Saúde das 5 Turbinas do Wind Farm A ordenado por criticidade/risco."""
-        catalog = {ev.event_id: ev for ev in load_event_catalog(wind_farm="A", registry=self.registry)}
-        order = ["GEARBOX", "GENERATOR_BEARING", "HYDRAULIC_GROUP", "TRANSFORMER", "NORMAL"]
-        items: list[dict[str, Any]] = []
-        for sub_key in order:
-            spec = self.registry.subsystems.get(sub_key)
-            if spec is None or spec.demo_sample_event_id is None:
+    def has_local_data(self, wind_farm: str) -> bool:
+        raw_dir = REPO_ROOT / self.registry.raw_path / f"Wind Farm {wind_farm}"
+        if (raw_dir / "event_info.csv").exists() and (raw_dir / "datasets").exists():
+            return True
+        if wind_farm == "A":
+            samples_dir = REPO_ROOT / self.registry.samples_path
+            return (samples_dir / "event_info.csv").exists()
+        return False
+
+    def list_farms(self, farm_ids: tuple[str, ...] = ("A", "B", "C")) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for fid in farm_ids:
+            spec = self.registry.wind_farms.get(fid)
+            if spec is None:
                 continue
-            eid = int(spec.demo_sample_event_id)
-            ev_meta = catalog.get(eid)
-            asset_id = ev_meta.asset_id if ev_meta is not None else 0
-            bench_ev = self._benchmark_events.get(eid, {})
+            out.append(
+                {
+                    "farm_id": fid,
+                    "name": spec.name,
+                    "enabled": spec.enabled,
+                    "environment": spec.environment,
+                    "turbines_count": spec.turbines_count,
+                    "datasets_count": spec.datasets_count,
+                    "anomaly_events_count": spec.anomaly_events_count,
+                    "normal_events_count": spec.normal_events_count,
+                    "total_columns": spec.total_columns,
+                    "prefer_avg_statistics_only": spec.prefer_avg_statistics_only,
+                    "ignore_normal_index_in_eval": spec.ignore_normal_index_in_eval,
+                    "has_local_data": self.has_local_data(fid),
+                    "has_benchmark": self._benchmark_path_for(fid).exists(),
+                }
+            )
+        return out
+
+    def canonical_scenarios(self, wind_farm: str = "A") -> list[dict[str, Any]]:
+        """Retorna o Mapa de Saúde das Turbinas do parque solicitado."""
+        fid = wind_farm.strip().upper()
+        if fid not in self.registry.wind_farms or not self.has_local_data(fid):
+            return []
+
+        catalog = {ev.event_id: ev for ev in load_event_catalog(wind_farm=fid, registry=self.registry)}
+        bench_lookup = self._benchmark_events.get(fid, {})
+
+        if fid == "A":
+            order = [
+                "GEARBOX",
+                "GENERATOR_BEARING",
+                "HYDRAULIC_GROUP",
+                "TRANSFORMER",
+                "CONVERTER_COOLING",
+                "NORMAL",
+            ]
+            items: list[dict[str, Any]] = []
+            for sub_key in order:
+                spec = self.registry.subsystems.get(sub_key)
+                if spec is None or not spec.enabled or spec.demo_sample_event_id is None:
+                    continue
+                eid = int(spec.demo_sample_event_id)
+                ev_meta = catalog.get(eid)
+                asset_id = ev_meta.asset_id if ev_meta is not None else 0
+                bench_ev = bench_lookup.get(eid, {})
+                max_crit = int(bench_ev.get("max_criticality", 0))
+                raw_lead = bench_ev.get("lead_time_days")
+                lead_days = (
+                    round(float(raw_lead), 2)
+                    if raw_lead is not None and np.isfinite(float(raw_lead))
+                    else None
+                )
+                if spec.key == "NORMAL":
+                    fleet_status = "NORMAL"
+                elif max_crit >= 72:
+                    fleet_status = "CONFIRMED_ALARM"
+                else:
+                    fleet_status = "SUB_THRESHOLD"
+
+                decision, rationale = _SCADA_DECISION_BY_SUBSYSTEM.get(
+                    spec.key, ("Monitorar telemetria SCADA", "")
+                )
+                items.append(
+                    {
+                        "event_id": eid,
+                        "asset_id": asset_id,
+                        "turbine_code": f"{fid}-WTG-{asset_id:02d}",
+                        "subsystem_key": spec.key,
+                        "subsystem_name_pt": spec.name_pt,
+                        "rds_pp_code": spec.rds_pp_code,
+                        "default_severity": spec.default_severity,
+                        "event_label": "normal" if spec.key == "NORMAL" else "anomaly",
+                        "fleet_status": fleet_status,
+                        "benchmark_max_criticality": max_crit,
+                        "lead_time_days": lead_days,
+                        "scada_decision": decision,
+                        "decision_rationale": rationale,
+                        "avoided_replacement_eur": float(spec.om_benchmark_eur.get("major_replacement", 0.0)),
+                        "fmea_file": spec.fmea_file,
+                    }
+                )
+            return items
+
+        # Parques offshore (WF-B 9 turbinas / WF-C 22 turbinas): 1 card por turbina física real,
+        # escolhendo o evento de maior criticidade operacional de cada turbina.
+        if not bench_lookup and self._benchmark_path_for(fid).exists():
+            bench_lookup = self._load_benchmark_lookup(fid)
+            self._benchmark_events[fid] = bench_lookup
+
+        by_asset: dict[int, list[Any]] = {}
+        for ev in catalog.values():
+            by_asset.setdefault(ev.asset_id, []).append(ev)
+
+        items_ext: list[dict[str, Any]] = []
+        for asset_id, ev_list in by_asset.items():
+            # Prioriza anomalia com maior max_criticality; se só houver normais, pega o normal com menor FP
+            ev_list.sort(
+                key=lambda e: (
+                    0 if e.event_label == "anomaly" else 1,
+                    -int(bench_lookup.get(e.event_id, {}).get("max_criticality", 0))
+                    if e.event_label == "anomaly"
+                    else int(bench_lookup.get(e.event_id, {}).get("max_criticality", 0)),
+                    e.event_id,
+                )
+            )
+            ev = ev_list[0]
+            bench_ev = bench_lookup.get(ev.event_id, {})
             max_crit = int(bench_ev.get("max_criticality", 0))
             raw_lead = bench_ev.get("lead_time_days")
             lead_days = (
@@ -113,47 +236,79 @@ class WindOpsRuntime:
                 if raw_lead is not None and np.isfinite(float(raw_lead))
                 else None
             )
-
-            if spec.key == "NORMAL":
-                fleet_status = "NORMAL"
-            elif max_crit >= 72:
-                fleet_status = "CONFIRMED_ALARM"
-            else:
-                fleet_status = "SUB_THRESHOLD"
-
-            decision, rationale = _SCADA_DECISION_BY_SUBSYSTEM.get(
-                spec.key, ("Monitorar telemetria SCADA", "")
+            fleet_status = (
+                "NORMAL"
+                if ev.event_label == "normal"
+                else ("CONFIRMED_ALARM" if max_crit >= 72 else "SUB_THRESHOLD")
             )
-            items.append(
+            sub_spec = self.registry.subsystems.get(ev.subsystem_key)
+            rds_code = sub_spec.rds_pp_code if sub_spec is not None else "WT-00"
+            avoided_eur = (
+                float(sub_spec.om_benchmark_eur.get("major_replacement", 0.0))
+                if sub_spec is not None
+                else 0.0
+            )
+            decision, rationale = _SCADA_DECISION_BY_SUBSYSTEM.get(
+                ev.subsystem_key,
+                (
+                    "Inspeção Offshore Prioritária (SCADA Avg-only)",
+                    "Evento real do parque offshore CARE to Compare v6.",
+                ),
+            )
+            items_ext.append(
                 {
-                    "event_id": eid,
+                    "event_id": ev.event_id,
                     "asset_id": asset_id,
-                    "turbine_code": f"WTG-{asset_id:02d}",
-                    "subsystem_key": spec.key,
-                    "subsystem_name_pt": spec.name_pt,
-                    "rds_pp_code": spec.rds_pp_code,
-                    "default_severity": spec.default_severity,
-                    "event_label": "normal" if spec.key == "NORMAL" else "anomaly",
+                    "turbine_code": f"{fid}-WTG-{asset_id:02d}",
+                    "subsystem_key": ev.subsystem_key,
+                    "subsystem_name_pt": (
+                        ev.event_description
+                        or (sub_spec.name_pt if sub_spec is not None else "Operação Normal Saudável")
+                    ),
+                    "rds_pp_code": rds_code,
+                    "default_severity": (
+                        sub_spec.default_severity
+                        if sub_spec is not None
+                        else ("HIGH" if ev.event_label == "anomaly" else "NORMAL")
+                    ),
+                    "event_label": ev.event_label,
                     "fleet_status": fleet_status,
                     "benchmark_max_criticality": max_crit,
                     "lead_time_days": lead_days,
                     "scada_decision": decision,
                     "decision_rationale": rationale,
-                    "avoided_replacement_eur": float(spec.om_benchmark_eur.get("major_replacement", 0.0)),
-                    "fmea_file": spec.fmea_file,
+                    "avoided_replacement_eur": avoided_eur,
+                    "fmea_file": sub_spec.fmea_file if sub_spec is not None else None,
                 }
             )
-        return items
 
-    def get_scenario_timeline(self, event_id: int) -> dict[str, Any]:
-        if event_id in self._timeline_cache:
-            return self._timeline_cache[event_id]
+        status_rank = {"CONFIRMED_ALARM": 0, "SUB_THRESHOLD": 1, "NORMAL": 2}
+        items_ext.sort(
+            key=lambda x: (
+                status_rank.get(x["fleet_status"], 3),
+                -int(x["benchmark_max_criticality"]),
+                int(x["asset_id"]),
+            )
+        )
+        return items_ext
+
+    def get_scenario_timeline(self, event_id: int, wind_farm: str = "A") -> dict[str, Any]:
+        fid = wind_farm.strip().upper()
+        cache_key = (fid, event_id)
+        if cache_key in self._timeline_cache:
+            return self._timeline_cache[cache_key]
+
+        if fid not in self.registry.wind_farms or not self.has_local_data(fid):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Dados locais do Wind Farm {fid} não encontrados. Execute scripts/download_care_v6.py --all-farms.",
+            )
 
         try:
             # Usa dados reais de ~1 ano quando data/raw existir; fallback automático para samples em CI
             split = load_event_chronological_split(
                 event_id=event_id,
-                wind_farm="A",
+                wind_farm=fid,
                 registry=self.registry,
                 prefer_samples=False,
                 fit_ratio=0.80,
@@ -161,7 +316,10 @@ class WindOpsRuntime:
                 max_calibration_rows=6000,
             )
         except (KeyError, FileNotFoundError) as exc:
-            raise HTTPException(status_code=404, detail=f"Cenário event_id={event_id} não encontrado.") from exc
+            raise HTTPException(
+                status_code=404,
+                detail=f"Cenário event_id={event_id} não encontrado no Wind Farm {fid}.",
+            ) from exc
 
         prep = ScadaPreprocessor(split.farm_spec, split.sensor_columns).fit(split.fit_df)
         x_fit = prep.transform(split.fit_df).to_numpy(dtype=float)
@@ -210,16 +368,33 @@ class WindOpsRuntime:
             first_confirm_pos = int(all_confirmed[0])
 
         # Janela física para ARCANA:
-        # - Se houver >= 24 anomalias em geração ativa (power > 0.05 e pitch < 25°), usa as primeiras 144
-        #   (24 h de degradação sustentada em produção, evitando parada posterior como no Evento #0).
+        # - Se houver >= 24 anomalias em geração ativa, usa as primeiras 144 (24 h de degradação sustentada
+        #   em produção, evitando parada posterior como no Evento #0 ou B-WTG-06).
         # - Caso contrário (falhas agudas/térmicas de fim de janela como Gearbox #10 e Trafo #68),
         #   usa as últimas 24 leituras da janela do evento antes do término.
-        generating = (
-            (pred_df["power_30_avg"].to_numpy(dtype=float) > 0.05)
-            & (pred_df["sensor_5_avg"].to_numpy(dtype=float) < 25.0)
-            if ("power_30_avg" in pred_df.columns and "sensor_5_avg" in pred_df.columns)
-            else np.ones(len(pred_df), dtype=bool)
-        )
+        fd_all = split.feature_descriptions
+        power_candidates = [
+            f"{r['sensor_name']}_avg"
+            for _, r in fd_all.iterrows()
+            if str(r.get("sensor_name", "")).startswith("power_")
+            and "available" not in str(r.get("description", "")).lower()
+            and "possible" not in str(r.get("description", "")).lower()
+            and f"{r['sensor_name']}_avg" in pred_df.columns
+        ]
+        pitch_candidates = [
+            f"{r['sensor_name']}_avg"
+            for _, r in fd_all.iterrows()
+            if ("pitch angle" in str(r.get("description", "")).lower() or "position rotor blade" in str(r.get("description", "")).lower())
+            and f"{r['sensor_name']}_avg" in pred_df.columns
+        ]
+        if power_candidates:
+            p_arr = pred_df[power_candidates[0]].to_numpy(dtype=float)
+            p_thr = max(0.05, float(np.nanpercentile(p_arr, 90)) * 0.05) if np.isfinite(p_arr).any() else 0.05
+            generating = np.nan_to_num(p_arr, nan=0.0) > p_thr
+            if pitch_candidates:
+                generating = generating & (np.nan_to_num(pred_df[pitch_candidates[0]].to_numpy(dtype=float), nan=0.0) < 25.0)
+        else:
+            generating = np.ones(len(pred_df), dtype=bool)
         anom_generating = np.where(in_event.to_numpy() & generating & flags)[0]
         if len(anom_generating) >= 24:
             arcana_indices = anom_generating[:144]
@@ -272,16 +447,22 @@ class WindOpsRuntime:
             delta_s = (split.meta.event_end - pred_df.iloc[first_confirm_pos]["time_stamp"]).total_seconds()
             lead_days = round(max(0.0, delta_s / 86400.0), 2)
 
-        effective_sub = "NORMAL" if is_healthy_normal else (
-            split.meta.subsystem_key if split.meta.subsystem_key != "NORMAL" else inferred_sub
-        )
+        meta_sub = split.meta.subsystem_key
+        if is_healthy_normal:
+            effective_sub = "NORMAL"
+        elif meta_sub in self.registry.subsystems and meta_sub != "NORMAL":
+            effective_sub = meta_sub
+        elif inferred_sub in self.registry.subsystems and inferred_sub != "NORMAL":
+            effective_sub = inferred_sub
+        else:
+            effective_sub = "CONVERTER_COOLING" if split.meta.event_label == "anomaly" else "NORMAL"
         # Para picos sub-limiar (ex.: Transformador #68), passa max_criticality na janela do evento
         max_crit_before_end = int(crit_arr[up_to_end.to_numpy()].max()) if up_to_end.any() else int(crit_arr.max())
         report_crit = int(eval_gate["criticality"]) if first_confirm_pos is not None else max_crit_before_end
         report_is_anom = bool(flags[decision_pos]) or (not is_healthy_normal and bool(flags[event_pos].any()))
 
         detection = NbmDetectionResult(
-            wind_farm="A",
+            wind_farm=fid,
             asset_id=split.meta.asset_id,
             event_id=split.meta.event_id,
             timestamp=eval_row["time_stamp"].to_pydatetime(),
@@ -299,7 +480,60 @@ class WindOpsRuntime:
         report = self.copilot.diagnose(detection, estimated_earliness_days=lead_days)
 
         # Curva esperada normal pelo Autoencoder (°C) para o sensor térmico primário do subsistema
-        primary_col = _PRIMARY_THERMAL_BY_SUBSYSTEM.get(split.meta.subsystem_key, "sensor_12_avg")
+        if fid == "A":
+            primary_col = _PRIMARY_THERMAL_BY_SUBSYSTEM.get(effective_sub, "sensor_12_avg")
+            plot_cols = [
+                c
+                for c in _PLOT_SENSORS_BY_SUBSYSTEM.get(
+                    effective_sub, _PLOT_SENSORS_BY_SUBSYSTEM["NORMAL"]
+                )
+                if c in pred_df.columns
+            ]
+        else:
+            # Seleção automática de sensores térmicos relevantes via feature_description.csv (WF-B/C)
+            fd = split.feature_descriptions
+            desc_low = split.meta.event_description.lower()
+            temp_rows = fd[fd["unit"].astype(str).str.contains("C", case=False, na=False)]
+            kw_by_sub: dict[str, tuple[str, ...]] = {
+                "GEARBOX": ("gearbox oil", "gearbox bearing", "planetary bearing"),
+                "TRANSFORMER": ("transformer", "transformator"),
+                "HYDRAULIC_GROUP": ("hydraulic oil", "motor temperature", "temperature axis", "hub temperature"),
+                "CONVERTER_COOLING": ("converter", "cooling water", "electrical cabinet"),
+                "GENERATOR_BEARING": (
+                    ("rotor bearing",)
+                    if ("rotor" in desc_low or "main bearing" in desc_low)
+                    else ("generator bearing", "stator winding", "rotor bearing")
+                ),
+                "NORMAL": ("gearbox oil", "generator bearing", "rotor bearing"),
+            }
+            kws = kw_by_sub.get(effective_sub, ("bearing",))
+            matched: list[str] = []
+            for kw in kws:
+                for s in temp_rows[
+                    temp_rows["description"].astype(str).str.lower().str.contains(kw, na=False)
+                ]["sensor_name"]:
+                    col = f"{s}_avg"
+                    if col in pred_df.columns and col not in matched:
+                        matched.append(col)
+            amb_cols = [
+                f"{s}_avg"
+                for s in temp_rows[
+                    temp_rows["description"]
+                    .astype(str)
+                    .str.lower()
+                    .isin(("ambient temperature", "outside temperature"))
+                ]["sensor_name"]
+                if f"{s}_avg" in pred_df.columns
+            ]
+            fallback_temps = [
+                f"{s}_avg"
+                for s in temp_rows["sensor_name"]
+                if f"{s}_avg" in pred_df.columns
+            ]
+            chosen = (matched[:2] + [c for c in amb_cols if c not in matched[:2]] + [c for c in fallback_temps if c not in matched[:2] and c not in amb_cols])[:3]
+            primary_col = chosen[0] if chosen else prep.feature_names_out_[0]
+            plot_cols = chosen or [primary_col]
+
         expected_primary_series: np.ndarray | None = None
         if (
             primary_col in prep.feature_names_out_
@@ -310,14 +544,6 @@ class WindOpsRuntime:
             expected_primary_series = (
                 x_hat_pred[:, p_idx] * float(prep.stds_[primary_col]) + float(prep.means_[primary_col])
             )
-
-        plot_cols = [
-            c
-            for c in _PLOT_SENSORS_BY_SUBSYSTEM.get(
-                split.meta.subsystem_key, _PLOT_SENSORS_BY_SUBSYSTEM["NORMAL"]
-            )
-            if c in pred_df.columns
-        ]
 
         n_rows = len(pred_df)
         stride = max(1, n_rows // 300)
@@ -366,7 +592,7 @@ class WindOpsRuntime:
             for col in plot_cols
         }
         scada_decision, decision_rationale = _SCADA_DECISION_BY_SUBSYSTEM.get(
-            split.meta.subsystem_key, ("Monitorar telemetria SCADA", "")
+            effective_sub, ("Monitorar telemetria SCADA", "")
         )
 
         decision_point_idx = next(
@@ -380,10 +606,10 @@ class WindOpsRuntime:
 
         payload = {
             "meta": {
-                "wind_farm": "A",
+                "wind_farm": fid,
                 "event_id": split.meta.event_id,
                 "asset_id": split.meta.asset_id,
-                "turbine_code": f"WTG-{split.meta.asset_id:02d}",
+                "turbine_code": f"{fid}-WTG-{split.meta.asset_id:02d}",
                 "event_label": split.meta.event_label,
                 "subsystem_key": split.meta.subsystem_key,
                 "inferred_subsystem_key": inferred_sub,
@@ -418,7 +644,7 @@ class WindOpsRuntime:
             "scada_quality": quality.model_dump(mode="json"),
             "report": report.model_dump(mode="json"),
         }
-        self._timeline_cache[event_id] = payload
+        self._timeline_cache[cache_key] = payload
         return payload
 
 
@@ -452,21 +678,37 @@ def get_health() -> dict[str, Any]:
     }
 
 
+@app.get("/api/farms")
+def get_farms() -> dict[str, Any]:
+    return {"farms": runtime.list_farms(("A", "B", "C"))}
+
+
 @app.get("/api/benchmark")
-def get_benchmark() -> dict[str, Any]:
-    if not BENCHMARK_PATH.exists():
-        raise HTTPException(status_code=404, detail="Arquivo models/care_benchmark_wfa.json não encontrado.")
-    return json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+def get_benchmark(wind_farm: str = Query(default="A")) -> dict[str, Any]:
+    fid = wind_farm.strip().upper()
+    path = runtime._benchmark_path_for(fid)
+    if not path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Arquivo {path.name} ainda não gerado para o Wind Farm {fid}.",
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @app.get("/api/scenarios")
-def get_scenarios() -> dict[str, Any]:
-    return {"wind_farm": "A", "scenarios": runtime.canonical_scenarios()}
+def get_scenarios(wind_farm: str = Query(default="A")) -> dict[str, Any]:
+    fid = wind_farm.strip().upper()
+    has_data = runtime.has_local_data(fid)
+    return {
+        "wind_farm": fid,
+        "has_local_data": has_data,
+        "scenarios": runtime.canonical_scenarios(wind_farm=fid),
+    }
 
 
 @app.get("/api/scenarios/{event_id}/timeline")
-def get_scenario_timeline(event_id: int) -> dict[str, Any]:
-    return runtime.get_scenario_timeline(event_id)
+def get_scenario_timeline(event_id: int, wind_farm: str = Query(default="A")) -> dict[str, Any]:
+    return runtime.get_scenario_timeline(event_id, wind_farm=wind_farm)
 
 
 @app.get("/api/fmea/{doc_id}")

@@ -15,18 +15,35 @@ def test_api_health_benchmark_and_scenarios() -> None:
     body = res_health.json()
     assert body["status"] == "ok"
     assert "A" in body["active_wind_farms"]
+    assert "CONVERTER_COOLING" in body["active_subsystems"]
     assert body["care_score_wfa"] == 0.6014
 
-    res_bench = client.get("/api/benchmark")
+    res_farms = client.get("/api/farms")
+    assert res_farms.status_code == 200
+    farms = {f["farm_id"]: f for f in res_farms.json()["farms"]}
+    assert set(farms.keys()) == {"A", "B", "C"}
+    assert farms["A"]["has_local_data"] is True
+
+    res_bench = client.get("/api/benchmark?wind_farm=A")
     assert res_bench.status_code == 200
     assert "autoencoder_rmse" in res_bench.json()["models"]
 
-    res_scen = client.get("/api/scenarios")
+    res_scen = client.get("/api/scenarios?wind_farm=A")
     assert res_scen.status_code == 200
     scenarios = res_scen.json()["scenarios"]
     assert len(scenarios) == 5
     assert {s["event_id"] for s in scenarios} == {10, 0, 45, 68, 13}
-    assert {s["turbine_code"] for s in scenarios} == {"WTG-00", "WTG-10", "WTG-11", "WTG-13", "WTG-21"}
+    assert {s["turbine_code"] for s in scenarios} == {"A-WTG-00", "A-WTG-10", "A-WTG-11", "A-WTG-13", "A-WTG-21"}
+
+    # Parque B sem CSVs locais responde de forma limpa (não quebra)
+    res_b = client.get("/api/scenarios?wind_farm=B")
+    assert res_b.status_code == 200
+    assert res_b.json()["wind_farm"] == "B"
+
+    # FMEA-05 (CONVERTER_COOLING) indexado e servível via API
+    res_fmea5 = client.get("/api/fmea/FMEA-05")
+    assert res_fmea5.status_code == 200
+    assert "MKY10" in res_fmea5.json()["markdown"]
 
 
 def test_api_timeline_fmea_drawer_and_sse_stream() -> None:

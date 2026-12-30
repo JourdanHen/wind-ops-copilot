@@ -127,6 +127,51 @@ def build_readable_column_map(feature_desc: pd.DataFrame) -> dict[str, str]:
     return mapping
 
 
+def _infer_subsystem_from_description(desc: str, label: str) -> str:
+    if label == "normal":
+        return "NORMAL"
+    low = desc.lower()
+    if "transformer" in low or "transformator" in low:
+        return "TRANSFORMER"
+    if "gearbox" in low or "gear oil" in low:
+        return "GEARBOX"
+    if "hydraulic" in low or "pitch" in low:
+        return "HYDRAULIC_GROUP"
+    if any(
+        kw in low
+        for kw in (
+            "converter",
+            "umrichter",
+            "cooling",
+            "igbt",
+            "inverter",
+            "rcd ",
+            "own consumption",
+            "bk1120",
+            "nc300",
+        )
+    ):
+        return "CONVERTER_COOLING"
+    if any(
+        kw in low
+        for kw in (
+            "axis 1",
+            "axis 2",
+            "axis 3",
+            "blade",
+            "hub",
+            "rotorbrake",
+            "rotorbremse",
+            "brake",
+            "yaw",
+        )
+    ):
+        return "HYDRAULIC_GROUP"
+    if "bearing" in low or "generator" in low or "slip ring" in low:
+        return "GENERATOR_BEARING"
+    return "CONVERTER_COOLING"
+
+
 def load_event_catalog(
     wind_farm: str = "A",
     data_root: Path | None = None,
@@ -143,9 +188,13 @@ def load_event_catalog(
     for _, row in info_df.iterrows():
         event_id = int(row["event_id"])
         label = str(row["event_label"]).strip().lower()
-        sub_spec = reg.resolve_wfa_subsystem_by_event(event_id) if wind_farm == "A" else None
-        subsystem_key = sub_spec.key if sub_spec is not None else ("NORMAL" if label == "normal" else "UNKNOWN")
         desc = "" if pd.isna(row.get("event_description")) else str(row["event_description"]).strip()
+        sub_spec = reg.resolve_wfa_subsystem_by_event(event_id) if wind_farm == "A" else None
+        subsystem_key = (
+            sub_spec.key
+            if sub_spec is not None
+            else _infer_subsystem_from_description(desc, label)
+        )
         events.append(
             CareEventMetadata(
                 wind_farm=wind_farm,
@@ -168,8 +217,9 @@ def select_sensor_columns(
     feature_desc: pd.DataFrame,
     metadata_columns: list[str],
     statistics: tuple[str, ...] | None = ("avg",),
+    exclude_counters: bool = True,
 ) -> list[str]:
-    """Seleciona colunas numéricas de sensores (sempre excluindo metadados e respeitando `statistics`)."""
+    """Seleciona colunas numéricas de sensores (excluindo metadados e contadores cumulativos `is_counter`)."""
     meta_set = set(metadata_columns)
     if statistics is None:
         return [c for c in available_columns if c not in meta_set]
@@ -178,6 +228,8 @@ def select_sensor_columns(
     avail_set = set(available_columns)
     selected: list[str] = []
     for _, row in feature_desc.iterrows():
+        if exclude_counters and bool(row.get("is_counter", False)):
+            continue
         sensor = str(row["sensor_name"])
         stats_raw = [s.strip().lower() for s in str(row["statistics_type"]).split(",")]
         row_stats = [STAT_ALIASES[s] for s in stats_raw if s in STAT_ALIASES]

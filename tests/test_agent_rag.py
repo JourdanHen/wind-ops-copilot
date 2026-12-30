@@ -23,9 +23,9 @@ GOLDEN_PATH = Path(__file__).resolve().parents[1] / "evals" / "golden_scenarios.
 def test_hybrid_fmea_index_indexes_all_five_fmeas_and_retrieves_exact_clauses() -> None:
     index = HybridFmeaIndex()
     docs = {d["doc_id"] for d in index.list_documents()}
-    assert docs == {"FMEA-00", "FMEA-01", "FMEA-02", "FMEA-03", "FMEA-04"}
+    assert {"FMEA-00", "FMEA-01", "FMEA-02", "FMEA-03", "FMEA-04", "FMEA-05"}.issubset(docs)
 
-    # Verifica existência das 4 travas críticas §3.1 + triagens FMEA-00 §2.1/§2.2
+    # Verifica existência das travas críticas §3.1 + triagens FMEA-00 §2.1/§2.2
     for doc_id, sec in (
         ("FMEA-00", "§2.1"),
         ("FMEA-00", "§2.2"),
@@ -33,6 +33,7 @@ def test_hybrid_fmea_index_indexes_all_five_fmeas_and_retrieves_exact_clauses() 
         ("FMEA-02", "§3.1"),
         ("FMEA-03", "§3.1"),
         ("FMEA-04", "§3.1"),
+        ("FMEA-05", "§3.1"),
     ):
         assert index.has_citation(doc_id, sec), f"Cláusula ausente: {doc_id} {sec}"
 

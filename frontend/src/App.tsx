@@ -20,6 +20,7 @@ import { FmeaDrawer } from "./components/FmeaDrawer";
 import { TelemetryCharts } from "./components/TelemetryCharts";
 import type {
   BenchmarkResponse,
+  FarmInfo,
   ScenarioSummary,
   ScenarioTimelineResponse,
 } from "./types";
@@ -61,8 +62,11 @@ function summarizeClause(text: string, maxLen = 175): string {
 }
 
 export function App() {
+  const [farms, setFarms] = useState<FarmInfo[]>([]);
+  const [selectedFarm, setSelectedFarm] = useState<string>("A");
+  const [hasFarmData, setHasFarmData] = useState<boolean>(true);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<number>(10);
+  const [selectedEventId, setSelectedEventId] = useState<number | null>(10);
   const [timeline, setTimeline] = useState<ScenarioTimelineResponse | null>(null);
   const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -71,18 +75,12 @@ export function App() {
   const [speedMs, setSpeedMs] = useState<number>(120);
   const [drawerDoc, setDrawerDoc] = useState<{ docId: string; section: string } | null>(null);
   const [showBenchmark, setShowBenchmark] = useState<boolean>(false);
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "CONFIRMED_ALARM" | "SUB_THRESHOLD" | "NORMAL">("ALL");
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/scenarios").then((r) => r.json()),
-      fetch("/api/benchmark").then((r) => (r.ok ? r.json() : null)),
-    ])
-      .then(([scenData, benchData]) => {
-        const list = (scenData?.scenarios ?? []) as ScenarioSummary[];
-        setScenarios(list);
-        if (benchData) setBenchmark(benchData as BenchmarkResponse);
-        if (list.length > 0) setSelectedEventId(list[0].event_id);
-      })
+    fetch("/api/farms")
+      .then((r) => r.json())
+      .then((data) => setFarms((data?.farms ?? []) as FarmInfo[]))
       .catch(() => {});
   }, []);
 
@@ -90,12 +88,54 @@ export function App() {
     let active = true;
     setLoading(true);
     setPlaying(false);
-    fetch(`/api/scenarios/${selectedEventId}/timeline`)
-      .then((r) => r.json())
-      .then((data: ScenarioTimelineResponse) => {
+    setTimeline(null);
+    setShowBenchmark(false);
+    setStatusFilter("ALL");
+    Promise.all([
+      fetch(`/api/scenarios?wind_farm=${encodeURIComponent(selectedFarm)}`).then((r) => r.json()),
+      fetch(`/api/benchmark?wind_farm=${encodeURIComponent(selectedFarm)}`).then((r) =>
+        r.ok ? r.json() : null,
+      ),
+    ])
+      .then(([scenData, benchData]) => {
         if (!active) return;
+        const list = (scenData?.scenarios ?? []) as ScenarioSummary[];
+        const dataOk = Boolean(scenData?.has_local_data) && list.length > 0;
+        setHasFarmData(dataOk);
+        setScenarios(list);
+        setBenchmark(benchData ? (benchData as BenchmarkResponse) : null);
+        if (dataOk) {
+          setSelectedEventId(list[0].event_id);
+        } else {
+          setSelectedEventId(null);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setHasFarmData(false);
+          setScenarios([]);
+          setSelectedEventId(null);
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedFarm]);
+
+  useEffect(() => {
+    if (selectedEventId === null || !hasFarmData) return;
+    let active = true;
+    setLoading(true);
+    setPlaying(false);
+    fetch(
+      `/api/scenarios/${selectedEventId}/timeline?wind_farm=${encodeURIComponent(selectedFarm)}`,
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: ScenarioTimelineResponse | null) => {
+        if (!active || !data) return;
         setTimeline(data);
-        // Inicia o cursor exatamente no momento de decisão/confirmação (Criticality >= 72)
         setCursorIndex(Math.min(data.meta.decision_index, Math.max(0, data.points.length - 1)));
       })
       .finally(() => {
@@ -104,7 +144,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [selectedEventId]);
+  }, [selectedEventId, selectedFarm, hasFarmData]);
 
   useEffect(() => {
     if (!playing || !timeline) return;
@@ -122,7 +162,16 @@ export function App() {
 
   const currentPt = timeline?.points[Math.min(cursorIndex, (timeline?.points.length ?? 1) - 1)];
   const report = timeline?.report;
-  const careScore = benchmark?.models?.autoencoder_rmse?.summary?.care_score ?? 0.6014;
+  const activeFarmInfo = farms.find((f) => f.farm_id === selectedFarm);
+  const careScore = benchmark?.models?.autoencoder_rmse?.summary?.care_score ?? null;
+  const filteredScenarios =
+    statusFilter === "ALL"
+      ? scenarios
+      : scenarios.filter((s) => s.fleet_status === statusFilter);
+  const isLargeFleet = scenarios.length > 6;
+  const gridColsClass = isLargeFleet
+    ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6"
+    : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5";
 
   const confirmedCount = scenarios.filter((s) => s.fleet_status === "CONFIRMED_ALARM").length;
   const subThresholdCount = scenarios.filter((s) => s.fleet_status === "SUB_THRESHOLD").length;
@@ -149,10 +198,14 @@ export function App() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold tracking-tight text-[#0F4C81]">
-                  Wind Ops Copilot — Sala de Controle do Parque Eólico A
+                  Wind Ops Copilot — Sala de Controle do Parque Eólico {selectedFarm}
                 </h1>
                 <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-[#0D9488]">
-                  5 Aerogeradores · CARE v6 (EDP Portugal)
+                  {activeFarmInfo
+                    ? `${activeFarmInfo.turbines_count} Aerogeradores · ${
+                        activeFarmInfo.environment === "offshore" ? "Offshore" : "Onshore"
+                      }`
+                    : "CARE v6"}
                 </span>
               </div>
               <p className="text-xs text-slate-500">
@@ -162,81 +215,191 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-800">
-              {confirmedCount} Alarmes ≥12h (€ {totalProtectedEur.toLocaleString("pt-BR")} protegidos)
-            </span>
-            <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
-              {subThresholdCount} Sub-Limiar
-            </span>
-            <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
-              {normalCount} Saudável
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowBenchmark((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              <BarChart3 className="h-4 w-4 text-[#0F4C81]" />
-              CARE Score (22 Eventos): {careScore.toFixed(4)}
-            </button>
+            {farms.length > 0 && (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                {farms.map((f) => {
+                  const isActive = f.farm_id === selectedFarm;
+                  return (
+                    <button
+                      key={f.farm_id}
+                      type="button"
+                      onClick={() => {
+                        if (f.farm_id !== selectedFarm) {
+                          setSelectedEventId(null);
+                          setTimeline(null);
+                          setSelectedFarm(f.farm_id);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                        isActive
+                          ? "bg-[#0F4C81] text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          f.has_local_data ? "bg-emerald-400" : "bg-amber-400"
+                        }`}
+                      />
+                      Parque {f.farm_id}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {hasFarmData && (
+              <>
+                <span className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-800">
+                  {confirmedCount} {confirmedCount === 1 ? "Alarme" : "Alarmes"} ≥12h (€{" "}
+                  {totalProtectedEur.toLocaleString("pt-BR")} protegidos)
+                </span>
+                <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
+                  {subThresholdCount} Sub-Limiar
+                </span>
+                <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
+                  {normalCount} {normalCount === 1 ? "Saudável" : "Saudáveis"}
+                </span>
+              </>
+            )}
+            {careScore !== null && (
+              <button
+                type="button"
+                onClick={() => setShowBenchmark((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <BarChart3 className="h-4 w-4 text-[#0F4C81]" />
+                CARE Score NBM ({activeFarmInfo?.datasets_count ?? 22} Ev.): {careScore.toFixed(4)}
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-5 px-5 py-5">
-        {/* Nível 1: Mapa de Saúde da Frota (5 Aerogeradores Reais do Wind Farm A) */}
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Visão da Frota — Priorização Operacional dos 5 Aerogeradores (Clique na turbina para inspecionar)
+        {/* Empty State quando o parque selecionado ainda não possui CSVs baixados localmente */}
+        {!hasFarmData ? (
+          <section className="rounded-xl border border-amber-200 bg-white p-8 text-center shadow-xs space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <h2 className="text-base font-bold text-slate-900">
+              Parque Eólico {selectedFarm} ({activeFarmInfo?.name ?? "Offshore"}) pronto no catálogo — dados locais pendentes
             </h2>
-            <span className="text-[11px] text-slate-500">
-              Ordenado por risco financeiro evitado (Carroll et al., 2016) e severidade ISA-18.2
-            </span>
-          </div>
+            <p className="mx-auto max-w-2xl text-xs leading-relaxed text-slate-600">
+              O backend e o painel já suportam o <strong>Wind Farm {selectedFarm}</strong>{" "}
+              ({activeFarmInfo?.datasets_count ?? 15} eventos, {activeFarmInfo?.total_columns ?? 257} colunas,{" "}
+              <code>prefer_avg_statistics_only=true</code>). Para carregar os CSVs reais do CARE to Compare v6
+              (Zenodo 15846963), execute:
+            </p>
+            <div className="mx-auto max-w-xl rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-[#0F4C81]">
+              python scripts/download_care_v6.py --all-farms
+            </div>
+          </section>
+        ) : (
+        <>
+        {/* Nível 1: Mapa de Saúde da Frota */}
+        <section className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Visão Completa da Frota — Parque {selectedFarm} ({scenarios.length} Aerogeradores Reais)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                1 card por turbina física · ordenado por severidade ISA-18.2 e criticidade (clique para abrir o diagnóstico)
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {scenarios.map((sc) => {
-              const active = sc.event_id === selectedEventId;
-              const pill = FLEET_STATUS_PILL[sc.fleet_status] ?? FLEET_STATUS_PILL.NORMAL;
-              return (
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 text-[11px] shadow-xs">
+              {(
+                [
+                  { key: "ALL", label: `Todas (${scenarios.length})`, activeCls: "bg-[#0F4C81] text-white" },
+                  { key: "CONFIRMED_ALARM", label: `Alarmes (${confirmedCount})`, activeCls: "bg-rose-600 text-white" },
+                  { key: "SUB_THRESHOLD", label: `Sub-Limiar (${subThresholdCount})`, activeCls: "bg-amber-500 text-white" },
+                  { key: "NORMAL", label: `Saudáveis (${normalCount})`, activeCls: "bg-emerald-600 text-white" },
+                ] as const
+              ).map((tab) => (
                 <button
-                  key={sc.event_id}
+                  key={tab.key}
                   type="button"
-                  onClick={() => setSelectedEventId(sc.event_id)}
-                  className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
-                    active
-                      ? "border-[#0F4C81] bg-[#0F4C81] text-white shadow-md ring-2 ring-[#0F4C81]/20"
-                      : "border-slate-200 bg-white text-slate-800 hover:border-slate-300 shadow-xs"
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                    statusFilter === tab.key
+                      ? tab.activeCls
+                      : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  <div className="space-y-1.5">
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            className={`grid gap-2.5 ${gridColsClass} ${
+              isLargeFleet ? "max-h-[260px] overflow-y-auto pr-1 pb-1" : ""
+            }`}
+          >
+            {filteredScenarios.map((sc) => {
+              const active = sc.event_id === selectedEventId;
+              const pill = FLEET_STATUS_PILL[sc.fleet_status] ?? FLEET_STATUS_PILL.NORMAL;
+              const statusBorder =
+                sc.fleet_status === "CONFIRMED_ALARM"
+                  ? "border-l-4 border-l-rose-500"
+                  : sc.fleet_status === "SUB_THRESHOLD"
+                    ? "border-l-4 border-l-amber-400"
+                    : "border-l-4 border-l-emerald-500";
+              const shortTitle = sc.subsystem_name_pt.split("(")[0].trim();
+              return (
+                <button
+                  key={`${sc.turbine_code}-${sc.event_id}`}
+                  type="button"
+                  onClick={() => setSelectedEventId(sc.event_id)}
+                  className={`flex flex-col justify-between rounded-xl border text-left transition ${
+                    isLargeFleet ? "p-2.5" : "p-3.5"
+                  } ${
+                    active
+                      ? "border-[#0F4C81] bg-[#0F4C81] text-white shadow-md ring-2 ring-[#0F4C81]/20"
+                      : `border-slate-200 bg-white text-slate-800 hover:border-slate-300 shadow-xs ${statusBorder}`
+                  }`}
+                >
+                  <div className="space-y-1">
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-sm font-bold">{sc.turbine_code}</span>
+                      <span className="font-mono text-xs font-bold">{sc.turbine_code}</span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${
+                        className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${
                           active ? "border-white/30 bg-white/15 text-white" : pill.cls
                         }`}
                       >
-                        {pill.label}
+                        {sc.fleet_status === "CONFIRMED_ALARM"
+                          ? isLargeFleet
+                            ? "ALARME"
+                            : pill.label
+                          : sc.fleet_status === "SUB_THRESHOLD"
+                            ? "SUB-72"
+                            : "OK"}
                       </span>
                     </div>
 
-                    <div className={`text-xs font-semibold leading-snug ${active ? "text-white" : "text-slate-900"}`}>
-                      {sc.subsystem_name_pt.split("(")[0].trim()}
+                    <div
+                      className={`text-xs font-semibold leading-snug line-clamp-1 ${
+                        active ? "text-white" : "text-slate-900"
+                      }`}
+                      title={sc.subsystem_name_pt}
+                    >
+                      {shortTitle}
                     </div>
-                    <div className={`font-mono text-[11px] ${active ? "text-sky-100" : "text-slate-500"}`}>
+                    <div className={`font-mono text-[10px] ${active ? "text-sky-100" : "text-slate-500"}`}>
                       {sc.rds_pp_code} · Ev #{sc.event_id} · Crit {sc.benchmark_max_criticality}
                     </div>
                   </div>
 
-                  <div className={`mt-2.5 border-t pt-2 text-[11px] ${active ? "border-white/20" : "border-slate-100"}`}>
+                  <div className={`mt-2 border-t pt-1.5 text-[10px] ${active ? "border-white/20" : "border-slate-100"}`}>
                     <div className="flex items-center justify-between font-semibold">
                       <span>
                         {sc.lead_time_days !== null
-                          ? `⏱ ${sc.lead_time_days.toFixed(1)}d antes`
+                          ? `⏱ ${sc.lead_time_days.toFixed(1)}d`
                           : sc.fleet_status === "SUB_THRESHOLD"
-                            ? "⚡ Falha rápida"
+                            ? "⚡ Sub-72"
                             : "✓ Nominal"}
                       </span>
                       <span className="font-mono">
@@ -257,10 +420,12 @@ export function App() {
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-slate-900">
-                Benchmark Oficial CARE Score — Todos os 22 Eventos Reais do Wind Farm A ({benchmark.dataset})
+                Benchmark Oficial CARE Score — Todos os {activeFarmInfo?.datasets_count ?? 22} Eventos Reais do Parque {selectedFarm} ({benchmark.dataset})
               </h2>
               <span className="text-xs text-slate-500">
-                Fórmula Fraunhofer IEE: (C + E + R + 2·A) / 5 · Criticality ≥ 72 · ignore_normal_index=True
+                Fórmula Fraunhofer IEE: (C + E + R + 2·A) / 5 · Criticality ≥ 72 · ignore_normal_index=
+                {activeFarmInfo?.ignore_normal_index_in_eval ? "True" : "False"}
+                {activeFarmInfo?.prefer_avg_statistics_only ? " · Canais Avg-only" : ""}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -460,6 +625,11 @@ export function App() {
                       <h2 className="mt-1 text-base font-bold text-slate-900">
                         {report.subsystem_name_pt}
                       </h2>
+                      {timeline.meta.event_description && (
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                          Logbook O&amp;M: {timeline.meta.event_description}
+                        </p>
+                      )}
                     </div>
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
@@ -570,6 +740,8 @@ export function App() {
               </div>
             </section>
           </>
+        )}
+        </>
         )}
       </main>
 

@@ -213,6 +213,101 @@ class ArcanaExplainer:
                 lookup[f"{base}{suffix}"] = (desc, unit)
         return lookup
 
+    @staticmethod
+    def _resolve_exogenous_and_ambient(
+        feature_descriptions: pd.DataFrame | None,
+        feat_names: list[str],
+        default_ambient_col: str = "sensor_0_avg",
+    ) -> tuple[set[str], str]:
+        """Identifica features exógenas (vento/ambiente/rede/contadores) e coluna de temperatura ambiente."""
+        exog_prefixes = set(EXOGENOUS_SENSOR_PREFIXES)
+        exog_exact: set[str] = set()
+        ambient_candidates: list[str] = []
+
+        if feature_descriptions is not None and not feature_descriptions.empty:
+            exog_prefixes = {"wind_speed_"}
+            exog_keywords = (
+                "wind speed",
+                "windspeed",
+                "wind direction",
+                "wind absolute",
+                "wind relative",
+                "ambient temperature",
+                "outside temperature",
+                "external air pressure",
+                "nacelle air pressure",
+                "nacelle direction",
+                "grid frequency",
+                "mains frequency",
+                "grid voltage",
+                "grid phase",
+                "averaged voltage in phase",
+                "rms voltage phase",
+                "rms voltage l",
+                "available power",
+                "possible grid",
+                "active power - generator disconnected",
+                "reactive power - generator disconnected",
+            )
+            for _, row in feature_descriptions.iterrows():
+                base = str(row.get("sensor_name", "")).strip()
+                desc_low = str(row.get("description", "")).strip().lower()
+                unit_low = str(row.get("unit", "")).strip().lower() if pd.notna(row.get("unit")) else ""
+                is_cnt = bool(row.get("is_counter", False))
+                if not base:
+                    continue
+                if desc_low in ("ambient temperature", "outside temperature", "nacelle outside temperature"):
+                    ambient_candidates.insert(
+                        0 if desc_low == "ambient temperature" else len(ambient_candidates),
+                        f"{base}_avg",
+                    )
+                is_energy_integral = unit_low in ("wh", "kwh", "varh", "kvarh")
+                if (
+                    is_cnt
+                    or is_energy_integral
+                    or base.startswith("reactive_power_")
+                    or "reactive power" in desc_low
+                    or any(kw in desc_low for kw in exog_keywords)
+                ):
+                    exog_prefixes.add(f"{base}_")
+                    exog_exact.add(base)
+
+        frozen = {
+            f
+            for f in feat_names
+            if f in exog_exact or any(f.startswith(p) for p in exog_prefixes)
+        }
+        ambient_col = ambient_candidates[0] if ambient_candidates else default_ambient_col
+        return frozen, ambient_col
+
+    @staticmethod
+    def _infer_subsystem_from_metadata(
+        sensor_importances: dict[str, float],
+        meta: dict[str, tuple[str, str]],
+    ) -> str:
+        """Fallback semântico para parques offshore cujos IDs diferem do WF-A."""
+        scores = {
+            "GEARBOX": 0.0,
+            "TRANSFORMER": 0.0,
+            "HYDRAULIC_GROUP": 0.0,
+            "CONVERTER_COOLING": 0.0,
+            "GENERATOR_BEARING": 0.0,
+        }
+        for sensor_name, imp in sorted(sensor_importances.items(), key=lambda kv: kv[1], reverse=True)[:8]:
+            desc_low = meta.get(sensor_name, (sensor_name, ""))[0].lower()
+            if "gearbox" in desc_low or "planetary" in desc_low or "gear oil" in desc_low:
+                scores["GEARBOX"] += imp
+            elif "transformer" in desc_low or "transformator" in desc_low:
+                scores["TRANSFORMER"] += imp
+            elif any(k in desc_low for k in ("hydraulic", "pitch", "axis ", "blade", "rotor brake", "yaw")):
+                scores["HYDRAULIC_GROUP"] += imp
+            elif any(k in desc_low for k in ("converter", "inverter", "dc link", "water", "cabinet")):
+                scores["CONVERTER_COOLING"] += imp
+            elif any(k in desc_low for k in ("bearing", "stator", "slip ring", "drive train")):
+                scores["GENERATOR_BEARING"] += imp
+        best = max(scores, key=lambda k: scores[k])
+        return best if scores[best] > 0.0 else "NORMAL"
+
     def explain_window(
         self,
         x_scaled: np.ndarray,
@@ -221,7 +316,7 @@ class ArcanaExplainer:
         feature_descriptions: pd.DataFrame | None = None,
         registry: WindOpsRegistry | None = None,
         top_k: int = 5,
-        ambient_col: str = "sensor_0_avg",
+        ambient_col: str | None = None,
         sampling_minutes: int = 10,
         freeze_exogenous: bool = True,
     ) -> tuple[list[ArcanaSensorAttribution], str, dict[str, float]]:
@@ -230,12 +325,16 @@ class ArcanaExplainer:
         feat_names = preprocessor.feature_names_out_
         feat_to_base = preprocessor.feature_to_base_sensor_
 
+        frozen_feats, auto_ambient_col = self._resolve_exogenous_and_ambient(
+            feature_descriptions,
+            feat_names,
+            default_ambient_col=ambient_col or "sensor_0_avg",
+        )
+        effective_ambient_col = ambient_col or auto_ambient_col
+
         trainable_mask: np.ndarray | None = None
         if freeze_exogenous:
-            mask_arr = np.array(
-                [not any(f.startswith(p) for p in EXOGENOUS_SENSOR_PREFIXES) for f in feat_names],
-                dtype=bool,
-            )
+            mask_arr = np.array([f not in frozen_feats for f in feat_names], dtype=bool)
             if mask_arr.any():
                 trainable_mask = mask_arr
 
@@ -249,8 +348,8 @@ class ArcanaExplainer:
         angle_bases = set(preprocessor.angle_columns_)
 
         ambient_mean: float | None = None
-        if raw_window_df is not None and ambient_col in raw_window_df.columns:
-            amb_vals = raw_window_df[ambient_col].dropna()
+        if raw_window_df is not None and effective_ambient_col in raw_window_df.columns:
+            amb_vals = raw_window_df[effective_ambient_col].dropna()
             if not amb_vals.empty:
                 ambient_mean = float(amb_vals.mean())
 
@@ -315,4 +414,6 @@ class ArcanaExplainer:
             )
 
         inferred = self.infer_subsystem(arcana_imp, registry) if registry is not None else "NORMAL"
+        if inferred == "NORMAL" and meta:
+            inferred = self._infer_subsystem_from_metadata(arcana_imp, meta)
         return attributions, inferred, raw_imp

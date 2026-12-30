@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from wind_ops_copilot.agent.rag import HybridFmeaIndex
 from wind_ops_copilot.agent.tools import (
@@ -199,11 +200,16 @@ class WindOpsCopilot:
                 if estimated_earliness_days is not None and estimated_earliness_days > 0
                 else ""
             )
+            phys_sig = (
+                spec.physical_signature
+                if detection.wind_farm == "A"
+                else re.sub(r"\s*\(sensor_\d+_[a-z]+\)", "", spec.physical_signature)
+            )
             root_summary = (
                 f"[{detection.alarm_state} · Criticality={detection.criticality}{lead_txt}] "
                 f"Degradação sustentada em {spec.name_pt} (RDS-PP {spec.rds_pp_code}) na Turbina "
                 f"{detection.asset_id} (WF-{detection.wind_farm}). "
-                f"Evidência ARCANA: {top_sensor_str}. {spec.physical_signature}"
+                f"Evidência ARCANA: {top_sensor_str}. {phys_sig}"
             )
 
         return CopilotDiagnosticReport(
