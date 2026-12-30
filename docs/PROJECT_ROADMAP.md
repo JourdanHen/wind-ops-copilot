@@ -8,15 +8,15 @@
 
 ## Onde Estamos Agora
 
-- **Posição Atual:** **`M1 Concluído — Ambiente Python 3.12 (uv), Camada 1 (Loader, Pré-processador Físico Anti-Leakage, Replay 10 min) e EDA dos 22 Eventos do Wind Farm A`**
-- **Próxima Etapa:** **`M2` — Motor NBM (Autoencoder vs. Baselines) e Benchmark Oficial `CARE Score` nos 22 eventos do Wind Farm A**
-- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0` publicado em `main`)
+- **Posição Atual:** **`M2 Concluído — Motor NBM (Autoencoder RMSE/Mahalanobis vs. Conformal PCA e Isolation Forest) e Benchmark Oficial CARE Score nos 22 Eventos do Wind Farm A (CARE = 0,6014)`**
+- **Próxima Etapa:** **`M3` — Causa Raiz `ARCANA` ($\alpha = 0,8$) + Contador `Criticality` & Gate `ISA-18.2`**
+- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0` e `M1` publicados em `main`)
 
 | Marco | Etapa | Status | Progresso | Entregável-Chave |
 | :---: | :--- | :---: | :---: | :--- |
 | **`M0`** | Fundação, CARE v6 (WF-A), 8 `.md` Acadêmicos e FMEAs | ✅ Concluído | `100%` | `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs, 8 `.md` acadêmicos, 22 datasets WF-A + 5 samples |
 | **`M1`** | Ambiente (`uv`), EDA, Limpeza SCADA e Replay `10 min` | ✅ Concluído | `100%` | `.venv` Python 3.12, `loader.py`, `preprocessor.py`, `stream.py`, `01_eda_wind_farm_a.ipynb` + 8 testes |
-| **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ⏳ Pendente | `0%` | `nbm_model.py`, `care_eval.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` |
+| **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ✅ Concluído | `100%` | `nbm_model.py`, `care_score.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` + 12 testes |
 | **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ⏳ Pendente | `0%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) |
 | **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ⏳ Pendente | `0%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` |
 | **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ⏳ Pendente | `0%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) |
@@ -79,11 +79,11 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 ---
 
-### `M2` — Motor NBM (Autoencoder vs. Baselines) e Benchmark Oficial `CARE Score` (Camada 2A)
+### `M2` — Motor NBM (Autoencoder vs. Baselines) e Benchmark Oficial `CARE Score` (Camada 2A) ✅ Concluído
 
-- [ ] Implementar `src/wind_ops_copilot/detection/nbm_model.py` (Autoencoder *undercomplete* em PyTorch / NumPy + distância de Mahalanobis regularizada / RMSE e calibração de limiar no bloco cronológico disjunto, mais comparadores `Conformal PCA` e `Isolation Forest`).
-- [ ] Implementar `src/wind_ops_copilot/detection/care_score.py` (validação cruzada contra `CAREScore` oficial do `EnergyFaultDetector`, garantindo `ignore_normal_index=True` no Wind Farm A).
-- [ ] Treinar e avaliar nos **22 sub-datasets completos do Wind Farm A**, salvando `models/care_benchmark_wfa.json` e `notebooks/02_nbm_and_care_score.ipynb`.
+- [x] Implementar [`src/wind_ops_copilot/detection/nbm_model.py`](../src/wind_ops_copilot/detection/nbm_model.py) (`AutoencoderNBM` *undercomplete* em NumPy BLAS com SiLU + Adam + *early stopping* + Mahalanobis/RMSE + gradiente analítico pronto para `ARCANA`, mais comparadores `ConformalPCANBM` e `IsolationForestNBM` com calibração conformal cronológica disjunta).
+- [x] Implementar [`src/wind_ops_copilot/detection/care_score.py`](../src/wind_ops_copilot/detection/care_score.py) (reprodução exata do `CAREScore` e Algoritmo 1 `Criticality` do `EnergyFaultDetector`, com `accuracy_w = 2.0`, limiar `72` e `ignore_normal_index = True` no Wind Farm A).
+- [x] Treinar e avaliar nos **22 sub-datasets completos do Wind Farm A** via [`scripts/run_wfa_benchmark.py`](../scripts/run_wfa_benchmark.py), salvando [`models/care_benchmark_wfa.json`](../models/care_benchmark_wfa.json), [`notebooks/02_nbm_and_care_score.ipynb`](../notebooks/02_nbm_and_care_score.ipynb) e validando [`tests/test_nbm_and_care_score.py`](../tests/test_nbm_and_care_score.py) (`12 passed`, `ruff` limpo).
 
 **Critério de Validação (*Exit Gate* `M2`):**
 - `care_score.py` reproduz exatamente (erro `< 1e-9`) a matemática oficial do `EnergyFaultDetector` em testes sintéticos e reais; `Accuracy` nos 10 eventos normais `> 0,80` (sem penalidade de corte) e `CARE Score` do Autoencoder superior aos baselines triviais e `PCA` global.
@@ -135,5 +135,6 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 | Data | Marco | Resumo do Avanço |
 | :---: | :---: | :--- |
+| `2026-12-29` | **`M2`** | Camada 2A concluída e validada (`12 passed` em `pytest`, `ruff` limpo) + `M1` publicado em `JourdanHen/wind-ops-copilot` (`af8cbec`): implementados `care_score.py` (`CAREScorer` + Algoritmo 1 `Criticality` com `accuracy_w=2.0`, limiar `72` e `ignore_normal_index=True`) e `nbm_model.py` (`AutoencoderNBM` em NumPy BLAS com gradiente analítico pronto para `ARCANA`, `ConformalPCANBM` e `IsolationForestNBM`). Benchmark completo nos 22 eventos reais do Wind Farm A (`models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb`): **`AutoencoderNBM (RMSE)` atingiu `CARE = 0,6014`** (`C=0,291`, `A=0,934`, `R=0,750`, `E=0,099`, `6/12` anomalias detectadas — `2/2` Generator Bearing, `3/6` Hydraulic, `1/3` Gearbox — `1/10` FP normal, antecedência mediana `5,85 dias`), superando `AutoencoderNBM (Mahalanobis)` (`0,5981`), `ConformalPCANBM` (`0,5623`) e `IsolationForestNBM` (`0,5318`). |
 | `2026-12-29` | **`M1`** | Camada 1 concluída e validada (`8 passed` em `pytest`, `ruff` limpo): `.venv` Python 3.12.16 provisionado via `uv`, `M0` publicado em `JourdanHen/wind-ops-copilot` (`44f3dbf`), implementados `loader.py` (split cronológico `80/20` *anti-leakage* em `status_type_id in {0, 2}`), `preprocessor.py` (auditoria `Min/Max/Std` Issues 1–4, projeção $\sin/\cos$ angular e `z-score` fit-only) e `stream.py` (replay causal `10 min` síncrono/assíncrono). EDA em `01_eda_wind_farm_a.ipynb` confirmou `0,0%` NaN nos 22 eventos do WF-A, `sensor_31` com `Min/Max/Std` corrompidos em `22/22` eventos, `sensor_46/49` congelados em `0.0` (`22/22`), `sensor_44..51` como integrais de energia de 10 min (`Wh`/`VArh`) e picos `p95` de $\Delta T$ de `+33 °C` (Gerador DE) e `+31 °C` (Transformador L2). |
 | `2026-12-29` | **`M0`** | Fundação concluída: proposta original auditada (fórmula oficial do `CARE Score` com peso `2x` em `Accuracy` corrigida; atualização de Zenodo v3 para **CARE v6 `15846963`**; inclusão de `ARCANA`, `Transformer` e `ignore_normal_index=True` no WF-A); clonados `EnergyFaultDetector` e `OpenWindSCADA`; extraídos os 22 datasets reais do Wind Farm A + 5 samples leves; baixados e convertidos em `.md` os 8 artigos Open Access essenciais via subagentes; criados `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs (`FMEA-00..04`) e testes iniciais `pytest` + `ruff` verdes. |
