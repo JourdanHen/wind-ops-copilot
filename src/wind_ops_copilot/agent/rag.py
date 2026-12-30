@@ -127,7 +127,8 @@ def parse_fmea_markdown(path: Path) -> list[FmeaChunk]:
         if clauses:
             for cl_num, cl_lines in clauses:
                 section_ref = f"§{cl_num}"
-                excerpt = " ".join(cl_lines).strip()
+                raw_excerpt = " ".join(cl_lines).strip()
+                excerpt = re.sub(r"^\*\*\d+\.\d+\*\*\s*", "", raw_excerpt).replace("**", "").strip()
                 contextual = (
                     f"{doc_id} {section_ref} | {doc_title} | {subsystem_key} | "
                     f"RDS-PP {rds_pp_code} | {domain} | {sec_title} | tags: {tags_str} | {excerpt}"

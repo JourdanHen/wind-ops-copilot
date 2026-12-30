@@ -173,7 +173,8 @@ class ArcanaExplainer:
         for _, row in feature_descriptions.iterrows():
             base = str(row.get("sensor_name", "")).strip()
             desc = str(row.get("description", base)).strip()
-            unit = str(row.get("unit", "")).strip() if pd.notna(row.get("unit")) else ""
+            unit_raw = str(row.get("unit", "")).strip() if pd.notna(row.get("unit")) else ""
+            unit = unit_raw.replace("\ufffd", "°").replace("ï¿½", "°")
             if not base:
                 continue
             lookup[base] = (desc, unit)

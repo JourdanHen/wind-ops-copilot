@@ -1,4 +1,4 @@
-# Wind Ops Copilot — Wind Turbine Early Fault Detection (NBM + ARCANA) & Agentic RAG (`v0.1.0-M0`)
+# Wind Ops Copilot — Wind Turbine Early Fault Detection (NBM + ARCANA) & Agentic RAG (`v1.0.0`)
 
 Sistema de engenharia ponta a ponta para **detecção precoce matemática de falhas em aerogeradores a partir de dados SCADA (10 min)** combinada com **análise esparsa de causa raiz (`ARCANA`)** e um **Agente de IA + Hybrid RAG** para geração auditável de planos de inspeção e Ordens de Serviço (O&M / RDS-PP), construído sobre o benchmark [**CARE to Compare v6**](https://doi.org/10.5281/zenodo.15846963) (*Fraunhofer IEE*).
 
@@ -62,6 +62,19 @@ O projeto avalia o motor de detecção exatamente pela métrica oficial do Fraun
 $$\text{CARE} = \frac{\bar{C} + \bar{E} + R + 2 \cdot \bar{A}}{5}$$
 
 *(Regras de penalidade oficiais: $\text{CARE} = 0$ se zero anomalias forem detectadas; $\text{CARE} = \bar{A}$ se $\bar{A} \le 0,50$).*
+
+### Resultados Auditados nos 22 Eventos Reais do Wind Farm A (`models/care_benchmark_wfa.json`)
+
+| Modelo NBM (`80% fit / 20% cal` cronológico) | **`CARE Score`** | Coverage ($\bar{C}$) | Accuracy ($\bar{A}$, 2x) | Reliability ($R$) | Earliness ($\bar{E}$) | Detecções | FP Normais | Antecedência Mediana |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`AutoencoderNBM (RMSE)`** | **`0,6014`** | `0,2909` | `0,9335` | `0,7500` | `0,0992` | `6/12` | `1/10` | **`5,85 dias`** |
+| `AutoencoderNBM (Mahalanobis)` | `0,5981` | `0,2791` | `0,9326` | `0,7500` | `0,0962` | `6/12` | `1/10` | `5,88 dias` |
+| `ConformalPCANBM` | `0,5623` | `0,2732` | `0,9451` | `0,5556` | `0,0927` | `4/12` | `2/10` | `6,24 dias` |
+| `IsolationForestNBM` | `0,5318` | `0,2490` | `0,9630` | `0,4170` | `0,0680` | `2/12` | `1/10` | `4,80 dias` |
+
+### Painel de Saúde da Frota (`FastAPI` + `React 19`, Tema Claro *Clean Wind Energy*)
+
+![Painel de Saúde da Frota — Wind Ops Copilot](docs/assets/fleet_panel_generator_bearing.png)
 
 ---
 
@@ -131,16 +144,22 @@ No PowerShell, na raiz do repositório (transfere apenas `~150 MB` via streaming
 .\scripts\setup_care_resources.ps1
 ```
 
-### 2. Criar Ambiente Python 3.12 via `uv` e Rodar Validação
+### 2. Criar Ambiente Python 3.12 via `uv`, Rodar Testes e Subir o Painel Web
 
 ```powershell
 uv venv --python 3.12 .venv
 .\.venv\Scripts\Activate.ps1
-uv pip install -e ".[nbm,agent,viz,dev]"
+uv pip install -e ".[viz,dev]"
 
 ruff check src tests scripts
 pytest tests -v
+
+# Build do frontend React 19 + servidor FastAPI (http://127.0.0.1:8000)
+cd frontend; npm ci; npm run build; cd ..
+uvicorn wind_ops_copilot.api.app:app --host 127.0.0.1 --port 8000
 ```
+
+Para adicionar novos subsistemas (`CONVERTER_COOLING`) ou ativar os parques offshore **Wind Farm B / C** sem alterar código, consulte [`docs/EXPANSION_GUIDE.md`](docs/EXPANSION_GUIDE.md).
 
 ---
 

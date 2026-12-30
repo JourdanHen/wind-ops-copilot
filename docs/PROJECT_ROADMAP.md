@@ -8,9 +8,9 @@
 
 ## Onde Estamos Agora
 
-- **Posição Atual:** **`M5 Concluído — API Streaming FastAPI (REST/SSE) e Painel de Saúde da Frota React 19 (Tema Claro Clean Wind Energy)`**
-- **Próxima Etapa:** **`M6` — Hardening, CI GitHub Actions, Guia de Expansão (`WF-B/C`) e Release `v1.0.0`**
-- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`–`M4` publicados em `main`)
+- **Posição Atual:** **`M6 Concluído — Projeto v1.0.0 Completo (M0 → M6 100%, CI GitHub Actions, Expansão Plug-and-Play e 21 Testes Verdes)`**
+- **Próxima Etapa:** **Release `v1.0.0` (Tag Git / Expansão opcional para parques offshore `WF-B` e `WF-C`)**
+- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`–`M5` publicados em `main`)
 
 | Marco | Etapa | Status | Progresso | Entregável-Chave |
 | :---: | :--- | :---: | :---: | :--- |
@@ -20,7 +20,7 @@
 | **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ✅ Concluído | `100%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) + 15 testes |
 | **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ✅ Concluído | `100%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` + 18 testes |
 | **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ✅ Concluído | `100%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) + 20 testes |
-| **`M6`** | Hardening, CI GitHub Actions, Guia de Expansão (WF-B/C) | ⏳ Pendente | `0%` | `.github/workflows/ci.yml`, `EXPANSION_GUIDE.md`, testes E2E e release `v1.0.0` |
+| **`M6`** | Hardening, CI GitHub Actions, Guia de Expansão (WF-B/C) | ✅ Concluído | `100%` | `.github/workflows/ci.yml`, `EXPANSION_GUIDE.md`, `test_plug_and_play_expansion.py`, screenshot + `v1.0.0` |
 
 ---
 
@@ -123,11 +123,11 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 ---
 
-### `M6` — Hardening, CI GitHub Actions, Documentação Final e Guia de Expansão (`WF-B / WF-C`)
+### `M6` — Hardening, CI GitHub Actions, Documentação Final e Guia de Expansão (`WF-B / WF-C`) ✅ Concluído
 
-- [ ] Criar `.github/workflows/ci.yml` (`ruff` + `pytest` sobre `data/samples/` + `tsc && vite build`).
-- [ ] Documentar `docs/EXPANSION_GUIDE.md` + teste automatizado de expansão *plug-and-play* para ativar `CONVERTER_COOLING` e `Wind Farm B / C`.
-- [ ] Atualizar `README.md` com resultados finais auditados do `CARE Score`, screenshots do Painel de Saúde da Frota e publicar release `v1.0.0` no GitHub.
+- [x] Criar [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`ruff` + `pytest` sobre `data/samples/` + `npm ci && npm run build`).
+- [x] Documentar [`docs/EXPANSION_GUIDE.md`](EXPANSION_GUIDE.md) + teste automatizado [`tests/test_plug_and_play_expansion.py`](../tests/test_plug_and_play_expansion.py) validando ativação *plug-and-play* de `CONVERTER_COOLING` (`MKY10`) + `FMEA-05` e `Wind Farm B` sem alterações de código.
+- [x] Atualizar [`README.md`](../README.md) com resultados auditados do `CARE Score (0,6014)`, screenshot do Painel de Saúde da Frota (`docs/assets/fleet_panel_generator_bearing.png`) e polimento de encoding (`°`) e extratos FMEA (`21 passed`, `ruff` limpo, `vite build` verde).
 
 ---
 
@@ -135,6 +135,7 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 | Data | Marco | Resumo do Avanço |
 | :---: | :---: | :--- |
+| `2026-12-30` | **`M6`** | `M5` publicado em `JourdanHen/wind-ops-copilot` (`55cdcc5`) e marco final **`M6` (`v1.0.0`)** concluído (`21 passed`, `ruff` limpo, `tsc -b && vite build` verde): pipeline `.github/workflows/ci.yml` (Python 3.12 + Node 22), `docs/EXPANSION_GUIDE.md` + `tests/test_plug_and_play_expansion.py` provando ativação *plug-and-play* de `CONVERTER_COOLING` (`MKY10`) e `Wind Farm B` com zero edição de código, captura de screenshot ao vivo do painel via Playwright (`docs/assets/fleet_panel_generator_bearing.png`), correção de encoding do símbolo `°` e limpeza de `**` nos extratos FMEA, e `README.md` final atualizado com tabela oficial do `CARE Score (0,6014)`. |
 | `2026-12-30` | **`M5`** | `M4` publicado em `JourdanHen/wind-ops-copilot` (`0b252e7`) e Camada 4 concluída (`20 passed`, `ruff` limpo, `tsc -b && vite build` verde em `3,05 s`): implementada API `FastAPI` (`api/app.py` com `/api/health`, `/api/benchmark`, `/api/scenarios`, `/api/scenarios/{event_id}/timeline`, `/api/fmea/{doc_id}`, `/api/diagnose`, SSE `/api/stream` e mount de `frontend/dist`) e Painel de Saúde da Frota `React 19 + TypeScript + Vite 6 + Tailwind v4` em tema claro editorial *Clean Wind Energy* (`#F5F7FA`, `#0F4C81`, `#0D9488`) com gráficos SVG leves (`TelemetryCharts`, `ArcanaBarChart`) e `FmeaDrawer` clicável. |
 | `2026-12-30` | **`M4`** | `M3` publicado em `JourdanHen/wind-ops-copilot` (`015ade4`) e Camada 3 concluída (`18 passed`, `ruff` limpo): implementados `rag.py` (`HybridFmeaIndex` `BM25Okapi + Dense LSA` com fusão `RRF` sobre os 5 FMEAs `FMEA-00..04` indexados por cláusula `§X.Y`), `tools.py` (`inspect_scada_quality`, `explain_arcana_root_cause`, `retrieve_fmea_procedure` e auditor zero-alucinação `verify_report_compliance`) e `copilot.py` (`WindOpsCopilot` com `Gemini`/`OpenAI` opcional + *fallback* determinístico offline). Suite `evals/golden_scenarios.json` (7 cenários: 4 falhas físicas, operação normal, falha de telemetria `FMEA-00 §2.1` e *change-point* pós-manutenção `FMEA-00 §2.2`) e notebook `03_rag_and_agent_eval.ipynb` validados com `100%` de conformidade (`7/7`), travas `§3.1` obrigatórias e custos evitados ancorados em Carroll et al. (2016). |
 | `2026-12-30` | **`M3`** | `M2` publicado em `JourdanHen/wind-ops-copilot` (`7c8b5d7`) e Camada 2B concluída (`15 passed`, `ruff` limpo): implementados `arcana.py` (`ArcanaExplainer` com `alpha=0.80`, `lr=0.002`, `num_iter=250`, agregação média de pares `__sin`/`__cos` evitando dupla contagem angular, enriquecimento físico $\Delta T$ vs. ambiente + tendência/dia e mapeamento RDS-PP) e `alarm_gate.py` (`ISA182AlarmGate` acoplado ao Algoritmo 1 `Criticality` com `36/72`, histerese `< 24` e *cooldown* de `6 h`). Validado em `test_arcana_and_alarm_gate.py` nos 4 subsistemas do Wind Farm A (`72` Gearbox, `0` Generator Bearing, `22` Hydraulic, `68` Transformer) com redução `> 75%` de MSE após correção `x + x_bias` e eliminação de *smearing* frente ao erro de reconstrução bruto. |
