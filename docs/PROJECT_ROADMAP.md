@@ -8,9 +8,9 @@
 
 ## Onde Estamos Agora
 
-- **Posição Atual:** **`M4 Concluído — Hybrid RAG (BM25 + Dense LSA RRF) sobre FMEAs e Agente O&M Zero-Alucinação (Camada 3)`**
-- **Próxima Etapa:** **`M5` — API Streaming (`FastAPI`) e Painel de Saúde da Frota (`React 19 + TypeScript + Vite + Tailwind v4`, tema claro *Clean Wind*)**
-- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`, `M1`, `M2` e `M3` publicados em `main`)
+- **Posição Atual:** **`M5 Concluído — API Streaming FastAPI (REST/SSE) e Painel de Saúde da Frota React 19 (Tema Claro Clean Wind Energy)`**
+- **Próxima Etapa:** **`M6` — Hardening, CI GitHub Actions, Guia de Expansão (`WF-B/C`) e Release `v1.0.0`**
+- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`–`M4` publicados em `main`)
 
 | Marco | Etapa | Status | Progresso | Entregável-Chave |
 | :---: | :--- | :---: | :---: | :--- |
@@ -19,7 +19,7 @@
 | **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ✅ Concluído | `100%` | `nbm_model.py`, `care_score.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` + 12 testes |
 | **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ✅ Concluído | `100%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) + 15 testes |
 | **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ✅ Concluído | `100%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` + 18 testes |
-| **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ⏳ Pendente | `0%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) |
+| **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ✅ Concluído | `100%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) + 20 testes |
 | **`M6`** | Hardening, CI GitHub Actions, Guia de Expansão (WF-B/C) | ⏳ Pendente | `0%` | `.github/workflows/ci.yml`, `EXPANSION_GUIDE.md`, testes E2E e release `v1.0.0` |
 
 ---
@@ -112,14 +112,14 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 ---
 
-### `M5` — API Streaming (`FastAPI`) e Painel de Saúde da Frota (`React 19`) (Camada 4)
+### `M5` — API Streaming (`FastAPI`) e Painel de Saúde da Frota (`React 19`) (Camada 4) ✅ Concluído
 
-- [ ] Implementar `src/wind_ops_copilot/api/app.py` (`/api/health`, `/api/benchmark`, `/api/scenarios`, `/api/fmea/{doc_id}`, `/api/diagnose`, stream SSE `/api/stream` e montagem estática de `frontend/dist`).
-- [ ] Construir `frontend/` (`React 19 + TypeScript + Vite + Tailwind CSS v4`, tema claro editorial *Clean Wind Energy*):
-  - Seletor dos 5 cenários canônicos do Wind Farm A + controles de replay (`Play/Pause`, velocidade, *Jump to Pre-Fault*).
-  - Gráfico temporal sincronizado (sensores térmicos/potência + curva `Criticality` com faixas `36`/`72` e janela real `event_start..event_end`).
-  - Gráfico comparativo de barras `ARCANA Attribution vs. Raw Reconstruction Error`.
-  - Painel do Copiloto O&M com Ordem de Serviço estruturada (`RDS-PP`, equipe, horas, custo evitado em `€`) e drawer clicável para auditoria literal do FMEA.
+- [x] Implementar [`src/wind_ops_copilot/api/app.py`](../src/wind_ops_copilot/api/app.py) (`/api/health`, `/api/benchmark`, `/api/scenarios`, `/api/scenarios/{event_id}/timeline`, `/api/fmea/{doc_id}`, `/api/diagnose`, stream SSE `/api/stream` e montagem estática de `frontend/dist`) + [`tests/test_api.py`](../tests/test_api.py) (`20 passed`, `ruff` limpo).
+- [x] Construir [`frontend/`](../frontend/package.json) (`React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + lucide-react`, tema claro editorial *Clean Wind Energy* `#F5F7FA` / `#0F4C81` / `#0D9488`, build limpo `tsc -b && vite build` em `3,05 s`):
+  - Seletor dos 5 cenários canônicos do Wind Farm A + controles de replay (`Play/Pause`, `1x/5x/20x`, *Pré-Falha*).
+  - Gráficos SVG sincronizados ([`TelemetryCharts.tsx`](../frontend/src/components/TelemetryCharts.tsx): telemetria térmica + curva `Criticality` com faixas `36`/`72` e janela real `event_start..event_end`).
+  - Gráfico comparativo de barras ([`ArcanaBarChart.tsx`](../frontend/src/components/ArcanaBarChart.tsx): `ARCANA Attribution vs. Raw Reconstruction Error`).
+  - Painel do Copiloto O&M com Ordem de Serviço estruturada (`RDS-PP`, equipe, horas, custo evitado em `€`), tabela de benchmark `CARE Score` e drawer clicável ([`FmeaDrawer.tsx`](../frontend/src/components/FmeaDrawer.tsx)) para auditoria literal do FMEA.
 
 ---
 
@@ -135,6 +135,7 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 | Data | Marco | Resumo do Avanço |
 | :---: | :---: | :--- |
+| `2026-12-30` | **`M5`** | `M4` publicado em `JourdanHen/wind-ops-copilot` (`0b252e7`) e Camada 4 concluída (`20 passed`, `ruff` limpo, `tsc -b && vite build` verde em `3,05 s`): implementada API `FastAPI` (`api/app.py` com `/api/health`, `/api/benchmark`, `/api/scenarios`, `/api/scenarios/{event_id}/timeline`, `/api/fmea/{doc_id}`, `/api/diagnose`, SSE `/api/stream` e mount de `frontend/dist`) e Painel de Saúde da Frota `React 19 + TypeScript + Vite 6 + Tailwind v4` em tema claro editorial *Clean Wind Energy* (`#F5F7FA`, `#0F4C81`, `#0D9488`) com gráficos SVG leves (`TelemetryCharts`, `ArcanaBarChart`) e `FmeaDrawer` clicável. |
 | `2026-12-30` | **`M4`** | `M3` publicado em `JourdanHen/wind-ops-copilot` (`015ade4`) e Camada 3 concluída (`18 passed`, `ruff` limpo): implementados `rag.py` (`HybridFmeaIndex` `BM25Okapi + Dense LSA` com fusão `RRF` sobre os 5 FMEAs `FMEA-00..04` indexados por cláusula `§X.Y`), `tools.py` (`inspect_scada_quality`, `explain_arcana_root_cause`, `retrieve_fmea_procedure` e auditor zero-alucinação `verify_report_compliance`) e `copilot.py` (`WindOpsCopilot` com `Gemini`/`OpenAI` opcional + *fallback* determinístico offline). Suite `evals/golden_scenarios.json` (7 cenários: 4 falhas físicas, operação normal, falha de telemetria `FMEA-00 §2.1` e *change-point* pós-manutenção `FMEA-00 §2.2`) e notebook `03_rag_and_agent_eval.ipynb` validados com `100%` de conformidade (`7/7`), travas `§3.1` obrigatórias e custos evitados ancorados em Carroll et al. (2016). |
 | `2026-12-30` | **`M3`** | `M2` publicado em `JourdanHen/wind-ops-copilot` (`7c8b5d7`) e Camada 2B concluída (`15 passed`, `ruff` limpo): implementados `arcana.py` (`ArcanaExplainer` com `alpha=0.80`, `lr=0.002`, `num_iter=250`, agregação média de pares `__sin`/`__cos` evitando dupla contagem angular, enriquecimento físico $\Delta T$ vs. ambiente + tendência/dia e mapeamento RDS-PP) e `alarm_gate.py` (`ISA182AlarmGate` acoplado ao Algoritmo 1 `Criticality` com `36/72`, histerese `< 24` e *cooldown* de `6 h`). Validado em `test_arcana_and_alarm_gate.py` nos 4 subsistemas do Wind Farm A (`72` Gearbox, `0` Generator Bearing, `22` Hydraulic, `68` Transformer) com redução `> 75%` de MSE após correção `x + x_bias` e eliminação de *smearing* frente ao erro de reconstrução bruto. |
 | `2026-12-29` | **`M2`** | Camada 2A concluída e validada (`12 passed` em `pytest`, `ruff` limpo) + `M1` publicado em `JourdanHen/wind-ops-copilot` (`af8cbec`): implementados `care_score.py` (`CAREScorer` + Algoritmo 1 `Criticality` com `accuracy_w=2.0`, limiar `72` e `ignore_normal_index=True`) e `nbm_model.py` (`AutoencoderNBM` em NumPy BLAS com gradiente analítico pronto para `ARCANA`, `ConformalPCANBM` e `IsolationForestNBM`). Benchmark completo nos 22 eventos reais do Wind Farm A (`models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb`): **`AutoencoderNBM (RMSE)` atingiu `CARE = 0,6014`** (`C=0,291`, `A=0,934`, `R=0,750`, `E=0,099`, `6/12` anomalias detectadas — `2/2` Generator Bearing, `3/6` Hydraulic, `1/3` Gearbox — `1/10` FP normal, antecedência mediana `5,85 dias`), superando `AutoencoderNBM (Mahalanobis)` (`0,5981`), `ConformalPCANBM` (`0,5623`) e `IsolationForestNBM` (`0,5318`). |

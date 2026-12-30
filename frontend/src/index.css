@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --wind-bg: #F5F7FA;
+    --wind-surface: #FFFFFF;
+    --wind-navy: #0F4C81;
+    --wind-teal: #0D9488;
+  }
+
+  body {
+    background-color: var(--wind-bg);
+    color: #0F172A;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+}
