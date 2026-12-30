@@ -8,16 +8,16 @@
 
 ## Onde Estamos Agora
 
-- **Posição Atual:** **`M2 Concluído — Motor NBM (Autoencoder RMSE/Mahalanobis vs. Conformal PCA e Isolation Forest) e Benchmark Oficial CARE Score nos 22 Eventos do Wind Farm A (CARE = 0,6014)`**
-- **Próxima Etapa:** **`M3` — Causa Raiz `ARCANA` ($\alpha = 0,8$) + Contador `Criticality` & Gate `ISA-18.2`**
-- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0` e `M1` publicados em `main`)
+- **Posição Atual:** **`M3 Concluído — Causa Raiz ARCANA (α = 0,80) + Máquina de Estados Criticality & Gate ISA-18.2 (Camada 2B)`**
+- **Próxima Etapa:** **`M4` — Hybrid RAG (`BM25 + Dense RRF`) sobre FMEAs e Agente O&M (OS/FMEA)**
+- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`, `M1` e `M2` publicados em `main`)
 
 | Marco | Etapa | Status | Progresso | Entregável-Chave |
 | :---: | :--- | :---: | :---: | :--- |
 | **`M0`** | Fundação, CARE v6 (WF-A), 8 `.md` Acadêmicos e FMEAs | ✅ Concluído | `100%` | `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs, 8 `.md` acadêmicos, 22 datasets WF-A + 5 samples |
 | **`M1`** | Ambiente (`uv`), EDA, Limpeza SCADA e Replay `10 min` | ✅ Concluído | `100%` | `.venv` Python 3.12, `loader.py`, `preprocessor.py`, `stream.py`, `01_eda_wind_farm_a.ipynb` + 8 testes |
 | **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ✅ Concluído | `100%` | `nbm_model.py`, `care_score.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` + 12 testes |
-| **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ⏳ Pendente | `0%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) |
+| **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ✅ Concluído | `100%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) + 15 testes |
 | **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ⏳ Pendente | `0%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` |
 | **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ⏳ Pendente | `0%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) |
 | **`M6`** | Hardening, CI GitHub Actions, Guia de Expansão (WF-B/C) | ⏳ Pendente | `0%` | `.github/workflows/ci.yml`, `EXPANSION_GUIDE.md`, testes E2E e release `v1.0.0` |
@@ -90,11 +90,11 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 ---
 
-### `M3` — Causa Raiz `ARCANA` + Contador `Criticality` & Gate `ISA-18.2` (Camada 2B)
+### `M3` — Causa Raiz `ARCANA` + Contador `Criticality` & Gate `ISA-18.2` (Camada 2B) ✅ Concluído
 
-- [ ] Implementar `src/wind_ops_copilot/detection/arcana.py` (otimização iterativa Adam da perda $(1-\alpha)\frac{1}{2}\|x_c - \text{AE}(x_c)\|_2 + \alpha\|x_{\text{bias}}\|_1$ com $\alpha = 0,8$, retornando `ArcanaSensorAttribution` e inferência determinística do subsistema afetado).
-- [ ] Implementar `src/wind_ops_copilot/detection/alarm_gate.py` (`Criticality` oficial + máquina de estados `NORMAL -> PRE_WARNING (36) -> CONFIRMED_ALARM (72)` com histerese e *cooldown*).
-- [ ] Validar `tests/test_arcana_and_alarm_gate.py` provando isolamento correto do sensor defeituoso (superior ao erro de reconstrução bruto) nos 4 subsistemas de falha do Wind Farm A.
+- [x] Implementar [`src/wind_ops_copilot/detection/arcana.py`](../src/wind_ops_copilot/detection/arcana.py) (otimização iterativa Adam com `alpha=0.80`, `lr=0.002`, `num_iter=250` e inicialização `recon` alinhada ao `EnergyFaultDetector`, retornando `ArcanaSensorAttribution` com $\Delta T$ acima do ambiente, tendência em unidades/dia, comparativo vs. erro bruto e inferência determinística do subsistema RDS-PP).
+- [x] Implementar [`src/wind_ops_copilot/detection/alarm_gate.py`](../src/wind_ops_copilot/detection/alarm_gate.py) (`Criticality` oficial Algoritmo 1 + máquina de estados `NORMAL -> PRE_WARNING (36) -> CONFIRMED_ALARM (72)` com histerese `< 24` e *cooldown* de `36` steps / `6 h`).
+- [x] Validar [`tests/test_arcana_and_alarm_gate.py`](../tests/test_arcana_and_alarm_gate.py) provando isolamento anti-*smearing* superior ao erro bruto, identificação correta dos 4 subsistemas do Wind Farm A (`72` Gearbox, `0` Generator Bearing, `22` Hydraulic, `68` Transformer) e supressão de ruído/cooldown no Gate `ISA-18.2` (`15 passed`, `ruff` limpo).
 
 **Critério de Validação (*Exit Gate* `M3`):**
 - Em anomalias injetadas e nos eventos reais `72` (Gearbox), `0` (Generator Bearing), `22` (Hydraulic) e `68` (Transformer), o *top-1/top-2* do `ARCANA` aponta para os sensores físicos primários do subsistema correspondente, e picos isolados de ruído não disparam `CONFIRMED_ALARM`.
@@ -135,6 +135,7 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 | Data | Marco | Resumo do Avanço |
 | :---: | :---: | :--- |
+| `2026-12-30` | **`M3`** | `M2` publicado em `JourdanHen/wind-ops-copilot` (`7c8b5d7`) e Camada 2B concluída (`15 passed`, `ruff` limpo): implementados `arcana.py` (`ArcanaExplainer` com `alpha=0.80`, `lr=0.002`, `num_iter=250`, agregação média de pares `__sin`/`__cos` evitando dupla contagem angular, enriquecimento físico $\Delta T$ vs. ambiente + tendência/dia e mapeamento RDS-PP) e `alarm_gate.py` (`ISA182AlarmGate` acoplado ao Algoritmo 1 `Criticality` com `36/72`, histerese `< 24` e *cooldown* de `6 h`). Validado em `test_arcana_and_alarm_gate.py` nos 4 subsistemas do Wind Farm A (`72` Gearbox, `0` Generator Bearing, `22` Hydraulic, `68` Transformer) com redução `> 75%` de MSE após correção `x + x_bias` e eliminação de *smearing* frente ao erro de reconstrução bruto. |
 | `2026-12-29` | **`M2`** | Camada 2A concluída e validada (`12 passed` em `pytest`, `ruff` limpo) + `M1` publicado em `JourdanHen/wind-ops-copilot` (`af8cbec`): implementados `care_score.py` (`CAREScorer` + Algoritmo 1 `Criticality` com `accuracy_w=2.0`, limiar `72` e `ignore_normal_index=True`) e `nbm_model.py` (`AutoencoderNBM` em NumPy BLAS com gradiente analítico pronto para `ARCANA`, `ConformalPCANBM` e `IsolationForestNBM`). Benchmark completo nos 22 eventos reais do Wind Farm A (`models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb`): **`AutoencoderNBM (RMSE)` atingiu `CARE = 0,6014`** (`C=0,291`, `A=0,934`, `R=0,750`, `E=0,099`, `6/12` anomalias detectadas — `2/2` Generator Bearing, `3/6` Hydraulic, `1/3` Gearbox — `1/10` FP normal, antecedência mediana `5,85 dias`), superando `AutoencoderNBM (Mahalanobis)` (`0,5981`), `ConformalPCANBM` (`0,5623`) e `IsolationForestNBM` (`0,5318`). |
 | `2026-12-29` | **`M1`** | Camada 1 concluída e validada (`8 passed` em `pytest`, `ruff` limpo): `.venv` Python 3.12.16 provisionado via `uv`, `M0` publicado em `JourdanHen/wind-ops-copilot` (`44f3dbf`), implementados `loader.py` (split cronológico `80/20` *anti-leakage* em `status_type_id in {0, 2}`), `preprocessor.py` (auditoria `Min/Max/Std` Issues 1–4, projeção $\sin/\cos$ angular e `z-score` fit-only) e `stream.py` (replay causal `10 min` síncrono/assíncrono). EDA em `01_eda_wind_farm_a.ipynb` confirmou `0,0%` NaN nos 22 eventos do WF-A, `sensor_31` com `Min/Max/Std` corrompidos em `22/22` eventos, `sensor_46/49` congelados em `0.0` (`22/22`), `sensor_44..51` como integrais de energia de 10 min (`Wh`/`VArh`) e picos `p95` de $\Delta T$ de `+33 °C` (Gerador DE) e `+31 °C` (Transformador L2). |
 | `2026-12-29` | **`M0`** | Fundação concluída: proposta original auditada (fórmula oficial do `CARE Score` com peso `2x` em `Accuracy` corrigida; atualização de Zenodo v3 para **CARE v6 `15846963`**; inclusão de `ARCANA`, `Transformer` e `ignore_normal_index=True` no WF-A); clonados `EnergyFaultDetector` e `OpenWindSCADA`; extraídos os 22 datasets reais do Wind Farm A + 5 samples leves; baixados e convertidos em `.md` os 8 artigos Open Access essenciais via subagentes; criados `wind_farms_registry.yaml`, `schemas.py`, 5 FMEAs (`FMEA-00..04`) e testes iniciais `pytest` + `ruff` verdes. |
