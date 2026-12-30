@@ -128,7 +128,7 @@ subsystems:
     mvp_phase: 1
     default_severity: "NORMAL"
     wfa_event_ids: [3, 13, 14, 17, 24, 25, 38, 69, 71, 92]
-    demo_sample_event_id: 25
+    demo_sample_event_id: 13
     primary_sensors:
       - wind_speed_3_avg
       - power_30_avg
@@ -148,7 +148,7 @@ subsystems:
     mvp_phase: 1
     default_severity: "CRITICAL"
     wfa_event_ids: [10, 51, 72]
-    demo_sample_event_id: 72
+    demo_sample_event_id: 10
     primary_sensors:
       - sensor_11_avg  # Temperature in gearbox bearing on high speed shaft [°C]
       - sensor_12_avg  # Temperature oil in gearbox [°C]
@@ -193,7 +193,7 @@ subsystems:
     mvp_phase: 1
     default_severity: "HIGH"
     wfa_event_ids: [22, 26, 42, 45, 73, 84]
-    demo_sample_event_id: 22
+    demo_sample_event_id: 45
     primary_sensors:
       - sensor_41_avg  # Temperature oil in hydraulic group [°C]
       - sensor_5_avg   # Pitch angle [deg]

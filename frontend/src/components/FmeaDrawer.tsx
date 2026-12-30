@@ -7,6 +7,29 @@ interface Props {
   onClose: () => void;
 }
 
+function stripFrontmatterAndFormat(raw: string): string[] {
+  let body = raw;
+  if (raw.startsWith("---")) {
+    const parts = raw.split("---");
+    if (parts.length >= 3) {
+      body = parts.slice(2).join("---");
+    }
+  }
+  return body
+    .split("\n")
+    .map((ln) =>
+      ln
+        .replace(/\$\\text\{N\}_2\$/g, "N₂")
+        .replace(/\\Delta T \/ \\Delta t \\approx 0/g, "ΔT/Δt ≈ 0")
+        .replace(/\$([^$]+)\$/g, "$1")
+        .replace(/\*\*/g, "")
+        .replace(/`/g, "")
+        .replace(/\*([^*]+)\*/g, "$1")
+        .trim(),
+    )
+    .filter((ln) => ln.length > 0);
+}
+
 export function FmeaDrawer({ docId, highlightSection, onClose }: Props) {
   const [markdown, setMarkdown] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
@@ -34,6 +57,7 @@ export function FmeaDrawer({ docId, highlightSection, onClose }: Props) {
   if (!docId) return null;
 
   const cleanSec = highlightSection?.replace("§", "") ?? "";
+  const lines = stripFrontmatterAndFormat(markdown);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px]">
@@ -43,9 +67,11 @@ export function FmeaDrawer({ docId, highlightSection, onClose }: Props) {
             <BookOpen className="h-5 w-5 text-[#0F4C81]" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Auditoria Literal — {docId} {highlightSection ?? ""}
+                Manual Técnico FMEA — {docId} {highlightSection ?? ""}
               </h2>
-              <p className="text-xs text-slate-500">Base técnica FMEA / O&M indexada no Hybrid RAG</p>
+              <p className="text-xs text-slate-500">
+                Procedimento literal auditável indexado no Hybrid RAG (BM25 + Dense RRF)
+              </p>
             </div>
           </div>
           <button
@@ -58,28 +84,33 @@ export function FmeaDrawer({ docId, highlightSection, onClose }: Props) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2 text-sm leading-relaxed text-slate-700">
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 text-sm leading-relaxed text-slate-700">
           {loading ? (
             <p className="text-slate-500">Carregando documento FMEA...</p>
           ) : (
-            markdown.split("\n").map((line, idx) => {
+            lines.map((line, idx) => {
               const isHighlighted =
-                Boolean(cleanSec) && (line.includes(`[${docId} §${cleanSec}]`) || line.includes(`**${cleanSec}`));
+                Boolean(cleanSec) &&
+                (line.includes(`[${docId} §${cleanSec}]`) ||
+                  line.startsWith(`- ${cleanSec} `) ||
+                  line.startsWith(`${cleanSec} `));
               if (line.startsWith("# ")) {
                 return (
-                  <h3 key={idx} className="pt-2 text-base font-bold text-[#0F4C81]">
+                  <h3 key={idx} className="pt-1 text-base font-bold text-[#0F4C81]">
                     {line.slice(2)}
                   </h3>
                 );
               }
               if (line.startsWith("## ")) {
                 return (
-                  <h4 key={idx} className="pt-3 text-sm font-semibold text-slate-900 border-b border-slate-100 pb-1">
+                  <h4
+                    key={idx}
+                    className="pt-3 text-sm font-semibold text-slate-900 border-b border-slate-100 pb-1"
+                  >
                     {line.slice(3)}
                   </h4>
                 );
               }
-              if (!line.trim() || line.trim() === "---") return null;
               return (
                 <p
                   key={idx}
@@ -89,7 +120,7 @@ export function FmeaDrawer({ docId, highlightSection, onClose }: Props) {
                       : "text-slate-700"
                   }
                 >
-                  {line}
+                  {line.replace(/^-\s*/, "• ")}
                 </p>
               );
             })

@@ -5,9 +5,9 @@ com os pesos do `AutoencoderNBM` congelados:
 
     Loss(x_bias) = (1 - alpha) * 0.5 * mean((AE(x_corr) - x_corr)^2) + alpha * mean(|x_bias|)
 
-Elimina o efeito de espalhamento (*smearing*) do erro de reconstrução bruto,
-isolando os sensores físicos responsáveis pela anomalia e mapeando-os de forma
-determinística para o subsistema RDS-PP correspondente.
+Suporta mascaramento de variáveis exógenas/ambientais (`freeze_exogenous=True`, equivalente
+às `conditional_features` do `EnergyFaultDetector`), mantendo vento, direção do vento,
+temperatura ambiente e tensão da rede fixos (`x_bias = 0`) para isolar o componente interno.
 """
 
 from __future__ import annotations
@@ -21,6 +21,29 @@ from wind_ops_copilot.detection.nbm_model import AutoencoderNBM
 from wind_ops_copilot.registry import WindOpsRegistry
 from wind_ops_copilot.replay.preprocessor import ScadaPreprocessor
 from wind_ops_copilot.schemas import ArcanaSensorAttribution
+
+# Variáveis exógenas de contorno (meteorologia, rede externa e integrais desconectadas)
+EXOGENOUS_SENSOR_PREFIXES: tuple[str, ...] = (
+    "wind_speed_",
+    "sensor_0_",   # Ambient temperature
+    "sensor_1_",   # Wind absolute direction
+    "sensor_2_",   # Wind relative direction
+    "sensor_26_",  # Grid frequency
+    "sensor_31_",  # Grid reactive power (noisy Min/Max/Std)
+    "sensor_32_",  # Grid phase 1 voltage
+    "sensor_33_",  # Grid phase 2 voltage
+    "sensor_34_",  # Grid phase 3 voltage
+    "sensor_42_",  # Nacelle direction (segue vento)
+    "sensor_44",   # Active power - generator disconnected
+    "sensor_45",   # Active energy 10-min integral (delta)
+    "sensor_47",   # Reactive power - generator disconnected
+    "sensor_48",   # Reactive energy 10-min integral (delta)
+    "sensor_50",   # Total active energy 10-min integral
+    "sensor_51",   # Total reactive energy 10-min integral
+    "power_29_",   # Possible grid active power (setpoint/curtailment)
+    "reactive_power_27_",
+    "reactive_power_28_",
+)
 
 
 class ArcanaExplainer:
@@ -58,11 +81,21 @@ class ArcanaExplainer:
         top_idx = np.argsort(rmse)[-self.max_samples :]
         return x[np.sort(top_idx)]
 
-    def optimize_bias(self, x_scaled: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
+    def optimize_bias(
+        self,
+        x_scaled: np.ndarray,
+        trainable_mask: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, dict[str, float]]:
         """Otimiza `x_bias` via Adam minimizando a perda L2 + L1 do ARCANA (Eq. 4)."""
         x = self._select_samples(x_scaled)
+        mask = (
+            np.asarray(trainable_mask, dtype=float)[None, :]
+            if trainable_mask is not None
+            else np.ones((1, x.shape[1]), dtype=float)
+        )
+
         if self.init_x_bias == "recon":
-            x_bias = self.model.reconstruct(x) - x
+            x_bias = (self.model.reconstruct(x) - x) * mask
         else:
             x_bias = np.zeros_like(x)
 
@@ -79,13 +112,13 @@ class ArcanaExplainer:
             x_corr = x + x_bias
             _, grad_recon = self.model.forward_and_input_grad(x_corr)
             grad_l1 = np.sign(x_bias) / n_elem
-            grad = (1.0 - self.alpha) * grad_recon + self.alpha * grad_l1
+            grad = ((1.0 - self.alpha) * grad_recon + self.alpha * grad_l1) * mask
 
             m = beta1 * m + (1.0 - beta1) * grad
             v = beta2 * v + (1.0 - beta2) * (grad * grad)
             m_hat = m / (1.0 - beta1**step)
             v_hat = v / (1.0 - beta2**step)
-            x_bias = x_bias - self.learning_rate * m_hat / (np.sqrt(v_hat) + eps)
+            x_bias = (x_bias - self.learning_rate * m_hat / (np.sqrt(v_hat) + eps)) * mask
 
             if step == self.num_iter:
                 x_corr_final = x + x_bias
@@ -123,10 +156,13 @@ class ArcanaExplainer:
         x_scaled: np.ndarray,
         feature_names: list[str],
         feature_to_base_sensor: dict[str, str] | None = None,
+        trainable_mask: np.ndarray | None = None,
     ) -> dict[str, float]:
         """Baseline sem ARCANA: erro de reconstrução bruto normalizado (sujeito a *smearing*)."""
         x = self._select_samples(x_scaled)
         raw_err = self.model.reconstruct(x) - x
+        if trainable_mask is not None:
+            raw_err = raw_err * np.asarray(trainable_mask, dtype=float)[None, :]
         return self.aggregate_importances(raw_err, feature_names, feature_to_base_sensor)
 
     @staticmethod
@@ -134,12 +170,7 @@ class ArcanaExplainer:
         sensor_importances: dict[str, float],
         registry: WindOpsRegistry,
     ) -> str:
-        """Mapeia importâncias ARCANA para o subsistema ativo mais provável (RDS-PP).
-
-        Sensores exclusivos de um único subsistema (ex.: `sensor_11_avg` Gearbox,
-        `sensor_13_avg` Generator Bearing, `sensor_41_avg` Hydraulic, `sensor_38_avg` Transformer)
-        recebem peso `1.5x` vs. sensores de contexto compartilhados (`power_30_avg`, `sensor_18_avg`).
-        """
+        """Mapeia importâncias ARCANA para o subsistema ativo mais provável (RDS-PP)."""
         fault_subsystems = {
             k: spec for k, spec in registry.active_subsystems.items() if k != "NORMAL"
         }
@@ -192,20 +223,30 @@ class ArcanaExplainer:
         top_k: int = 5,
         ambient_col: str = "sensor_0_avg",
         sampling_minutes: int = 10,
+        freeze_exogenous: bool = True,
     ) -> tuple[list[ArcanaSensorAttribution], str, dict[str, float]]:
         """Executa ARCANA em uma janela anômala e retorna atribuições físicas + subsistema inferido."""
         x = self._select_samples(x_scaled)
-        x_bias, _ = self.optimize_bias(x)
-
         feat_names = preprocessor.feature_names_out_
         feat_to_base = preprocessor.feature_to_base_sensor_
-        arcana_imp = self.aggregate_importances(x_bias, feat_names, feat_to_base)
-        raw_imp = self.raw_error_importances(x, feat_names, feat_to_base)
 
-        # Média do bias por sensor-base (em unidades z-score) e valor corrigido esperado em unidades físicas
+        trainable_mask: np.ndarray | None = None
+        if freeze_exogenous:
+            mask_arr = np.array(
+                [not any(f.startswith(p) for p in EXOGENOUS_SENSOR_PREFIXES) for f in feat_names],
+                dtype=bool,
+            )
+            if mask_arr.any():
+                trainable_mask = mask_arr
+
+        x_bias, _ = self.optimize_bias(x, trainable_mask=trainable_mask)
+        arcana_imp = self.aggregate_importances(x_bias, feat_names, feat_to_base)
+        raw_imp = self.raw_error_importances(x, feat_names, feat_to_base, trainable_mask=trainable_mask)
+
         mean_bias_by_feat = dict(zip(feat_names, np.mean(x_bias, axis=0), strict=True))
-        mean_corr_by_feat = dict(zip(feat_names, np.mean(x + x_bias, axis=0), strict=True))
+        mean_recon_by_feat = dict(zip(feat_names, np.mean(self.model.reconstruct(x), axis=0), strict=True))
         meta = self._sensor_meta_lookup(feature_descriptions)
+        angle_bases = set(preprocessor.angle_columns_)
 
         ambient_mean: float | None = None
         if raw_window_df is not None and ambient_col in raw_window_df.columns:
@@ -218,15 +259,15 @@ class ArcanaExplainer:
 
         for sensor_name, imp in ranked_sensors:
             desc, unit = meta.get(sensor_name, (sensor_name, ""))
+            is_angle = sensor_name in angle_bases or unit == "°"
 
-            # Bias médio em z-score (para sensores angulares, usa norma do par sin/cos)
             if sensor_name in mean_bias_by_feat:
                 bias_val = float(mean_bias_by_feat[sensor_name])
                 expected_val: float | None = None
                 if preprocessor.means_ is not None and preprocessor.stds_ is not None:
                     expected_val = round(
                         float(
-                            mean_corr_by_feat[sensor_name] * preprocessor.stds_[sensor_name]
+                            mean_recon_by_feat[sensor_name] * preprocessor.stds_[sensor_name]
                             + preprocessor.means_[sensor_name]
                         ),
                         3,
@@ -248,10 +289,14 @@ class ArcanaExplainer:
                     is_temp = "°c" in unit.lower() or "temp" in desc.lower()
                     if is_temp and ambient_mean is not None:
                         thermal_delta = round(obs_val - ambient_mean, 2)
-                    if len(series) >= 2:
-                        # Inclinação linear em unidades / dia
-                        t_days = np.arange(len(series), dtype=float) * (sampling_minutes / 1440.0)
-                        if t_days[-1] > 0.0:
+                    # Calcula tendência real usando time_stamp (evita distorção em janelas não-contíguas)
+                    if not is_angle and len(series) >= 2:
+                        if "time_stamp" in raw_window_df.columns:
+                            ts_sub = pd.to_datetime(raw_window_df.loc[series.index, "time_stamp"])
+                            t_days = (ts_sub - ts_sub.iloc[0]).dt.total_seconds().to_numpy(dtype=float) / 86400.0
+                        else:
+                            t_days = np.arange(len(series), dtype=float) * (sampling_minutes / 1440.0)
+                        if t_days[-1] > 1e-3:
                             slope = float(np.polyfit(t_days, series.to_numpy(dtype=float), 1)[0])
                             trend_day = round(slope, 3)
 

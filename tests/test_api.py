@@ -25,7 +25,8 @@ def test_api_health_benchmark_and_scenarios() -> None:
     assert res_scen.status_code == 200
     scenarios = res_scen.json()["scenarios"]
     assert len(scenarios) == 5
-    assert {s["event_id"] for s in scenarios} == {72, 0, 22, 68, 25}
+    assert {s["event_id"] for s in scenarios} == {10, 0, 45, 68, 13}
+    assert {s["turbine_code"] for s in scenarios} == {"WTG-00", "WTG-10", "WTG-11", "WTG-13", "WTG-21"}
 
 
 def test_api_timeline_fmea_drawer_and_sse_stream() -> None:

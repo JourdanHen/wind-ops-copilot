@@ -76,8 +76,16 @@ class WindOpsCopilot:
         spec = self.registry.subsystems[sub_key]
         arcana_info = explain_arcana_root_cause(detection.top_arcana_sensors, sub_key, self.registry)
 
+        # Detecta caso de pico pontual sub-limiar em falha real (ex.: Transformador #68 com Crit < 36)
+        is_subthreshold_fault_spike = (
+            sub_key != "NORMAL"
+            and detection.alarm_state == "NORMAL"
+            and detection.is_point_anomaly
+            and detection.criticality > 0
+        )
+
         # 2) Operação normal saudável
-        if sub_key == "NORMAL" or detection.alarm_state == "NORMAL":
+        if (sub_key == "NORMAL" or detection.alarm_state == "NORMAL") and not is_subthreshold_fault_spike:
             _, norm_cits = retrieve_fmea_procedure(
                 self.fmea_index,
                 query="operação saudável regimes SCADA status_type_id normal",
@@ -149,20 +157,54 @@ class WindOpsCopilot:
         )
         priority_hours = 24 if severity == "CRITICAL" else (48 if severity == "HIGH" else 72)
         maint_cat = "MAJOR_REPAIR" if detection.alarm_state == "CONFIRMED_ALARM" else "INSPECTION"
-        repair_hours = float(spec.om_repair_hours.get("major_repair", 16.0))
+        repair_hours = float(
+            spec.om_repair_hours.get(
+                "major_repair" if maint_cat == "MAJOR_REPAIR" else "minor_repair",
+                12.0,
+            )
+        )
         avoided_eur = float(spec.om_benchmark_eur.get("major_replacement", 0.0))
 
+        # Prioriza exibir o sensor primário do subsistema se estiver entre os top drivers ARCANA
+        primary_set = set(spec.primary_sensors)
+        matched_line = next(
+            (
+                line
+                for attr, line in zip(
+                    detection.top_arcana_sensors[:5], arcana_info["supporting_sensors"], strict=False
+                )
+                if attr.sensor_name in primary_set
+            ),
+            None,
+        )
         top_sensor_str = (
-            arcana_info["supporting_sensors"][0]
-            if arcana_info["supporting_sensors"]
-            else ", ".join(spec.primary_sensors[:2])
+            matched_line
+            or (arcana_info["supporting_sensors"][0] if arcana_info["supporting_sensors"] else "")
+            or ", ".join(spec.primary_sensors[:2])
         )
-        root_summary = (
-            f"[{detection.alarm_state} · Criticality={detection.criticality}] "
-            f"Desvio persistente atribuído via ARCANA ao subsistema {spec.name_pt} "
-            f"(RDS-PP {spec.rds_pp_code}) na Turbina {detection.asset_id} (WF-{detection.wind_farm}). "
-            f"Evidência dominante: {top_sensor_str}. {spec.physical_signature}"
-        )
+
+        if is_subthreshold_fault_spike:
+            root_summary = (
+                f"[PICO SUB-LIMIAR · Criticality={detection.criticality} < 72] "
+                f"O Autoencoder NBM detectou desvios pontuais acima do limiar conformal "
+                f"(score={detection.anomaly_score:.2f} > {detection.threshold:.2f}) na Turbina "
+                f"{detection.asset_id} (WF-{detection.wind_farm}), associáveis a {spec.name_pt} "
+                f"(RDS-PP {spec.rds_pp_code}), porém sem sustentação contínua de 12 h para disparo "
+                f"automático ISA-18.2 (limitação típica de falhas elétricas rápidas em SCADA 10-min; "
+                f"Nogueira et al., 2026). Driver interno: {top_sensor_str}."
+            )
+        else:
+            lead_txt = (
+                f" · Antecedência={estimated_earliness_days:.1f} dias antes da parada"
+                if estimated_earliness_days is not None and estimated_earliness_days > 0
+                else ""
+            )
+            root_summary = (
+                f"[{detection.alarm_state} · Criticality={detection.criticality}{lead_txt}] "
+                f"Degradação sustentada em {spec.name_pt} (RDS-PP {spec.rds_pp_code}) na Turbina "
+                f"{detection.asset_id} (WF-{detection.wind_farm}). "
+                f"Evidência ARCANA: {top_sensor_str}. {spec.physical_signature}"
+            )
 
         return CopilotDiagnosticReport(
             wind_farm=detection.wind_farm,

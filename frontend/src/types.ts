@@ -1,10 +1,17 @@
 export interface ScenarioSummary {
   event_id: number;
+  asset_id: number;
+  turbine_code: string;
   subsystem_key: string;
   subsystem_name_pt: string;
   rds_pp_code: string;
   default_severity: string;
   event_label: "anomaly" | "normal";
+  fleet_status: "CONFIRMED_ALARM" | "SUB_THRESHOLD" | "NORMAL";
+  benchmark_max_criticality: number;
+  lead_time_days: number | null;
+  scada_decision: string;
+  decision_rationale: string;
   avoided_replacement_eur: number;
   fmea_file: string | null;
 }
@@ -18,6 +25,8 @@ export interface TimelinePoint {
   is_point_anomaly: boolean;
   criticality: number;
   alarm_state: "NORMAL" | "PRE_WARNING" | "CONFIRMED_ALARM";
+  expected_primary_temp: number | null;
+  power_pct: number | null;
   sensors: Record<string, number | null>;
 }
 
@@ -74,13 +83,24 @@ export interface ScenarioTimelineResponse {
     wind_farm: string;
     event_id: number;
     asset_id: number;
+    turbine_code: string;
     event_label: string;
     subsystem_key: string;
+    inferred_subsystem_key: string;
     event_description: string;
     event_start: string;
     event_end: string;
     total_steps: number;
+    train_rows_used: number;
+    primary_thermal_sensor: string;
+    primary_thermal_label: string;
+    max_criticality: number;
+    lead_time_days: number | null;
+    first_confirmed_timestamp: string | null;
+    scada_decision: string;
+    decision_rationale: string;
     pre_fault_index: number;
+    decision_index: number;
   };
   thresholds: {
     anomaly_score: number;

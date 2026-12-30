@@ -28,6 +28,22 @@ _CLAUSE_RE = re.compile(r"^-\s+\*\*(\d+\.\d+)\b(.*)$")
 _BRACKET_REF_RE = re.compile(r"\[FMEA-\d+\s+§\d+(?:\.\d+)?\]\s*")
 
 
+def clean_markdown_inline(text: str) -> str:
+    """Remove marcações Markdown/LaTeX cruas preservando termos técnicos para leitura limpa na UI."""
+    cleaned = re.sub(r"^\*\*\d+\.\d+\s*\*\*\s*", "", text.strip())
+    cleaned = re.sub(r"^\d+\.\d+\s+", "", cleaned)
+    cleaned = (
+        cleaned.replace(r"$\text{N}_2$", "N₂")
+        .replace(r"\Delta T / \Delta t \approx 0", "ΔT/Δt ≈ 0")
+        .replace(r"\Delta T", "ΔT")
+        .replace(r"\Delta t", "Δt")
+    )
+    cleaned = re.sub(r"\$([^$]+)\$", r"\1", cleaned)
+    cleaned = cleaned.replace("**", "").replace("`", "")
+    cleaned = re.sub(r"\*([^*]+)\*", r"\1", cleaned)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
 def _tokenize(text: str) -> list[str]:
     return [tok.lower() for tok in _TOKEN_RE.findall(text)]
 
@@ -128,7 +144,7 @@ def parse_fmea_markdown(path: Path) -> list[FmeaChunk]:
             for cl_num, cl_lines in clauses:
                 section_ref = f"§{cl_num}"
                 raw_excerpt = " ".join(cl_lines).strip()
-                excerpt = re.sub(r"^\*\*\d+\.\d+\*\*\s*", "", raw_excerpt).replace("**", "").strip()
+                excerpt = clean_markdown_inline(raw_excerpt)
                 contextual = (
                     f"{doc_id} {section_ref} | {doc_title} | {subsystem_key} | "
                     f"RDS-PP {rds_pp_code} | {domain} | {sec_title} | tags: {tags_str} | {excerpt}"
@@ -150,7 +166,7 @@ def parse_fmea_markdown(path: Path) -> list[FmeaChunk]:
                 )
         elif intro_lines:
             section_ref = f"§{sec_num}"
-            excerpt = " ".join(intro_lines).strip()
+            excerpt = clean_markdown_inline(" ".join(intro_lines).strip())
             contextual = (
                 f"{doc_id} {section_ref} | {doc_title} | {subsystem_key} | "
                 f"RDS-PP {rds_pp_code} | {domain} | {sec_title} | tags: {tags_str} | {excerpt}"

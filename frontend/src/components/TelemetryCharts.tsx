@@ -6,22 +6,21 @@ interface Props {
   onSelectIndex: (index: number) => void;
 }
 
-const SENSOR_COLORS = ["#0F4C81", "#0D9488", "#64748B", "#6366F1"];
+const AUX_COLORS = ["#6366F1", "#94A3B8"];
 
 export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props) {
-  const { points, thresholds, telemetry_sensors } = timeline;
+  const { points, thresholds, telemetry_sensors, meta } = timeline;
   const n = points.length;
   if (n < 2) return null;
 
   const width = 760;
-  const hTop = 185;
-  const hBot = 165;
-  const pad = { l: 48, r: 16, t: 16, b: 26 };
+  const hTop = 195;
+  const hBot = 170;
+  const pad = { l: 48, r: 16, t: 18, b: 26 };
   const plotW = width - pad.l - pad.r;
 
   const xOf = (i: number) => pad.l + (i / (n - 1)) * plotW;
 
-  // Janela real do evento (event_start..event_end)
   const evStartIdx = points.findIndex((p) => p.in_event_window);
   let evEndIdx = -1;
   for (let i = n - 1; i >= 0; i--) {
@@ -31,17 +30,23 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
     }
   }
 
-  // Sensores térmicos (exclui power_30_avg da escala °C para não distorcer eixo Y)
-  const thermalCols = Object.keys(telemetry_sensors).filter((c) => c !== "power_30_avg");
-  const allThermalVals = thermalCols.flatMap((c) =>
-    points.map((p) => p.sensors[c]).filter((v): v is number => v !== null && Number.isFinite(v)),
-  );
+  const primaryCol = meta.primary_thermal_sensor;
+  const auxCols = Object.keys(telemetry_sensors).filter((c) => c !== primaryCol);
+
+  const allThermalVals = [
+    ...Object.keys(telemetry_sensors).flatMap((c) =>
+      points.map((p) => p.sensors[c]).filter((v): v is number => v !== null && Number.isFinite(v)),
+    ),
+    ...points
+      .map((p) => p.expected_primary_temp)
+      .filter((v): v is number => v !== null && Number.isFinite(v)),
+  ];
+
   const tMin = allThermalVals.length ? Math.floor(Math.min(...allThermalVals) - 3) : 0;
   const tMax = allThermalVals.length ? Math.ceil(Math.max(...allThermalVals) + 3) : 100;
   const tSpan = Math.max(1, tMax - tMin);
   const yTemp = (v: number) => pad.t + (1 - (v - tMin) / tSpan) * (hTop - pad.t - pad.b);
 
-  // Criticidade (eixo Y não-negativo com linhas 36 e 72 sempre visíveis)
   const maxCrit = Math.max(
     thresholds.confirmed_alarm_criticality + 18,
     ...points.map((p) => p.criticality),
@@ -62,6 +67,8 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
     yCrit,
   );
   const cursorX = xOf(Math.min(cursorIndex, n - 1));
+  const confirmIdx =
+    meta.first_confirmed_timestamp !== null ? Math.min(meta.decision_index, n - 1) : -1;
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -74,23 +81,30 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
 
   return (
     <div className="space-y-4">
-      {/* Gráfico 1: Sensores Térmicos SCADA */}
+      {/* Gráfico 1: Temperatura Observada vs. Esperada Normal pelo Autoencoder */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Telemetria SCADA Térmica (Médias de 10 min)
+              Temperatura Observada vs. Esperada Normal (Autoencoder NBM) — {meta.turbine_code}
             </h3>
             <p className="text-xs text-slate-500">
-              Clique na linha do tempo para inspecionar qualquer instante · Faixa sombreada = janela real do evento
+              Sensor foco: <span className="font-medium text-slate-700">{meta.primary_thermal_label}</span>{" "}
+              ({primaryCol}) · Faixa amarela = janela real de degradação/falha
             </p>
           </div>
-          <div className="flex flex-wrap gap-3 text-xs">
-            {thermalCols.map((col, idx) => (
-              <span key={col} className="inline-flex items-center gap-1.5 text-slate-600">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F4C81]">
+              <span className="h-0.5 w-4 bg-[#0F4C81]" /> Observado ({primaryCol})
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#0D9488]">
+              <span className="h-0.5 w-4 border-t-2 border-dashed border-[#0D9488]" /> Esperado NBM
+            </span>
+            {auxCols.map((col, idx) => (
+              <span key={col} className="inline-flex items-center gap-1 text-slate-500">
                 <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: SENSOR_COLORS[idx % SENSOR_COLORS.length] }}
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: AUX_COLORS[idx % AUX_COLORS.length] }}
                 />
                 <span className="font-mono text-[11px]">{col}</span>
               </span>
@@ -127,7 +141,7 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
             );
           })}
 
-          {thermalCols.map((col, idx) => (
+          {auxCols.map((col, idx) => (
             <path
               key={col}
               d={buildPath(
@@ -135,12 +149,55 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
                 yTemp,
               )}
               fill="none"
-              stroke={SENSOR_COLORS[idx % SENSOR_COLORS.length]}
-              strokeWidth={idx === 0 ? 2 : 1.4}
+              stroke={AUX_COLORS[idx % AUX_COLORS.length]}
+              strokeWidth={1.15}
+              opacity={0.75}
             />
           ))}
 
-          <line x1={cursorX} y1={pad.t} x2={cursorX} y2={hTop - pad.b} stroke="#0F4C81" strokeWidth={1.5} strokeDasharray="4 2" />
+          {/* Curva Esperada Normal pelo Autoencoder */}
+          <path
+            d={buildPath(
+              points.map((p) => p.expected_primary_temp),
+              yTemp,
+            )}
+            fill="none"
+            stroke="#0D9488"
+            strokeWidth={1.8}
+            strokeDasharray="5 3"
+          />
+
+          {/* Curva Observada do Sensor Foco */}
+          <path
+            d={buildPath(
+              points.map((p) => p.sensors[primaryCol] ?? null),
+              yTemp,
+            )}
+            fill="none"
+            stroke="#0F4C81"
+            strokeWidth={2.1}
+          />
+
+          {confirmIdx >= 0 && (
+            <line
+              x1={xOf(confirmIdx)}
+              y1={pad.t}
+              x2={xOf(confirmIdx)}
+              y2={hTop - pad.b}
+              stroke="#DC2626"
+              strokeWidth={1.4}
+              strokeDasharray="3 2"
+            />
+          )}
+
+          <line
+            x1={cursorX}
+            y1={pad.t}
+            x2={cursorX}
+            y2={hTop - pad.b}
+            stroke="#0F4C81"
+            strokeWidth={1.6}
+          />
 
           <text x={pad.l} y={hTop - 6} fontSize="10" fill="#64748B">
             {fmtDate(points[0].timestamp)}
@@ -156,10 +213,10 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Curva de Criticality (Algoritmo 1 CARE) & Gate ISA-18.2
+              Acumulador de Persistência Criticality (Algoritmo 1 CARE) &amp; Gate ISA-18.2
             </h3>
             <p className="text-xs text-slate-500">
-              Pré-Alerta ≥ {thresholds.pre_warning_criticality} (6 h) · Alarme Confirmado ≥{" "}
+              Pré-Alerta ≥ {thresholds.pre_warning_criticality} (6 h) · Disparo OS ≥{" "}
               {thresholds.confirmed_alarm_criticality} (12 h) · Histerese &lt;{" "}
               {thresholds.clear_hysteresis_criticality}
             </p>
@@ -169,7 +226,7 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
               <span className="h-0.5 w-4 bg-amber-500" /> Pré-Alerta (36)
             </span>
             <span className="inline-flex items-center gap-1 text-rose-700">
-              <span className="h-0.5 w-4 bg-rose-600" /> Confirmado (72)
+              <span className="h-0.5 w-4 bg-rose-600" /> Disparo OS (72)
             </span>
           </div>
         </div>
@@ -219,6 +276,29 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
           )}
 
           <path d={critPath} fill="none" stroke="#0F4C81" strokeWidth={2.2} />
+
+          {confirmIdx >= 0 && (
+            <g>
+              <line
+                x1={xOf(confirmIdx)}
+                y1={pad.t}
+                x2={xOf(confirmIdx)}
+                y2={hBot - pad.b}
+                stroke="#DC2626"
+                strokeWidth={1.4}
+                strokeDasharray="3 2"
+              />
+              <circle
+                cx={xOf(confirmIdx)}
+                cy={yCrit(points[confirmIdx].criticality)}
+                r={4.5}
+                fill="#DC2626"
+                stroke="#FFFFFF"
+                strokeWidth={1.5}
+              />
+            </g>
+          )}
+
           <circle
             cx={cursorX}
             cy={yCrit(points[Math.min(cursorIndex, n - 1)].criticality)}
@@ -227,13 +307,20 @@ export function TelemetryCharts({ timeline, cursorIndex, onSelectIndex }: Props)
             stroke="#FFFFFF"
             strokeWidth={1.5}
           />
-          <line x1={cursorX} y1={pad.t} x2={cursorX} y2={hBot - pad.b} stroke="#0F4C81" strokeWidth={1.5} strokeDasharray="4 2" />
+          <line
+            x1={cursorX}
+            y1={pad.t}
+            x2={cursorX}
+            y2={hBot - pad.b}
+            stroke="#0F4C81"
+            strokeWidth={1.5}
+          />
 
           <text x={pad.l} y={hBot - 6} fontSize="10" fill="#64748B">
-            Step {points[0].step}
+            {fmtDate(points[0].timestamp)}
           </text>
           <text x={width - pad.r} y={hBot - 6} textAnchor="end" fontSize="10" fill="#64748B">
-            Step {points[n - 1].step}
+            {fmtDate(points[n - 1].timestamp)}
           </text>
         </svg>
       </div>

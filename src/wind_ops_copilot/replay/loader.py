@@ -94,9 +94,18 @@ def load_feature_descriptions(
     registry: WindOpsRegistry | None = None,
     prefer_samples: bool = False,
 ) -> pd.DataFrame:
-    """Carrega `feature_description.csv` padronizando tipos booleanos."""
+    """Carrega `feature_description.csv` padronizando tipos booleanos e unidades (`°`)."""
     farm_dir = resolve_farm_dir(wind_farm, data_root, registry, prefer_samples)
-    df = pd.read_csv(farm_dir / "feature_description.csv", sep=";", encoding="latin-1")
+    df = pd.read_csv(farm_dir / "feature_description.csv", sep=";", encoding="utf-8", encoding_errors="replace")
+    if "unit" in df.columns:
+        df["unit"] = (
+            df["unit"]
+            .fillna("")
+            .astype(str)
+            .str.replace("\ufffd", "°", regex=False)
+            .str.replace("ï¿½", "°", regex=False)
+            .str.strip()
+        )
     for bool_col in ("is_angle", "is_counter"):
         if bool_col in df.columns:
             df[bool_col] = df[bool_col].astype(str).str.strip().str.lower().isin(("true", "1"))

@@ -84,11 +84,11 @@ Toda a topologia de parques e subsistemas é declarativa. O MVP entrega cobertur
 
 | Parque / Subsistema | Código RDS-PP | Eventos CARE v6 | Features SCADA | Escopo |
 | :--- | :---: | :---: | :---: | :--- |
-| **Wind Farm A — Operação Normal** | `WT-00` | `10` eventos normais (`sample: 25`) | `86` colunas (`81` sensores) | **MVP (Fase 1)** |
-| **Wind Farm A — Caixa de Engrenagens** | `MDK10` | `3` eventos (`10, 51, 72`) | `sensor_11_avg`, `sensor_12_avg` | **MVP (Fase 1)** |
-| **Wind Farm A — Rolamentos do Gerador** | `MKA10` | `2` eventos (`0, 40`) | `sensor_13_avg`, `sensor_14_avg` | **MVP (Fase 1)** |
-| **Wind Farm A — Grupo Hidráulico & Pitch** | `MDA20 / YAA10` | `6` eventos (`22, 26, 42, 45, 73, 84`) | `sensor_41_avg`, `sensor_5_avg` | **MVP (Fase 1)** |
-| **Wind Farm A — Transformador AT** | `BAA10` | `1` evento (`68`) | `sensor_38_avg..40_avg` | **MVP (Fase 1)** |
+| **Wind Farm A — Operação Normal** | `WT-00` | `10` eventos normais (`sample: 13 / 25`) | `86` colunas (`81` sensores) | **MVP (Fase 1)** |
+| **Wind Farm A — Caixa de Engrenagens** | `MDK10` | `3` eventos (`10, 51, 72` · `WTG-10: #10`) | `sensor_11_avg`, `sensor_12_avg` | **MVP (Fase 1)** |
+| **Wind Farm A — Rolamentos do Gerador** | `MKA10` | `2` eventos (`0, 40` · `WTG-00: #0`) | `sensor_13_avg`, `sensor_14_avg` | **MVP (Fase 1)** |
+| **Wind Farm A — Grupo Hidráulico & Pitch** | `MDA20 / YAA10` | `6` eventos (`22..84` · `WTG-13: #45`) | `sensor_41_avg`, `sensor_5_avg` | **MVP (Fase 1)** |
+| **Wind Farm A — Transformador AT** | `BAA10` | `1` evento (`68` · `WTG-11: #68` sub-72) | `sensor_38_avg..40_avg` | **MVP (Fase 1)** |
 | **Wind Farm B (Offshore Alemanha)** | Multi-subsistema | `15` eventos (`6` falhas / `9` normais) | `257` colunas (`Avg-only`) | Expansão (Fase 2) |
 | **Wind Farm C (Offshore Alemanha)** | Multi-subsistema | `58` eventos (`27` falhas / `31` normais) | `957` colunas (`Avg-only`) | Expansão (Fase 3) |
 

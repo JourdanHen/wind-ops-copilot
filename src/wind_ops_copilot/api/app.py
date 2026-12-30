@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
@@ -20,6 +21,7 @@ from wind_ops_copilot.registry import WindOpsRegistry, load_registry
 from wind_ops_copilot.replay import (
     ScadaPreprocessor,
     audit_scada_quality,
+    load_event_catalog,
     load_event_chronological_split,
 )
 from wind_ops_copilot.schemas import CopilotDiagnosticReport, NbmDetectionResult
@@ -28,18 +30,49 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 BENCHMARK_PATH = REPO_ROOT / "models" / "care_benchmark_wfa.json"
 FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
 
-# Sensores térmicos/operacionais exibidos na curva temporal de cada subsistema
+# Sensor térmico primário (comparado contra o Esperado Normal pelo Autoencoder) + curvas auxiliares
+_PRIMARY_THERMAL_BY_SUBSYSTEM: dict[str, str] = {
+    "GEARBOX": "sensor_12_avg",
+    "GENERATOR_BEARING": "sensor_13_avg",
+    "HYDRAULIC_GROUP": "sensor_41_avg",
+    "TRANSFORMER": "sensor_40_avg",
+    "NORMAL": "sensor_12_avg",
+}
+
 _PLOT_SENSORS_BY_SUBSYSTEM: dict[str, list[str]] = {
-    "GEARBOX": ["sensor_11_avg", "sensor_12_avg", "sensor_0_avg", "power_30_avg"],
-    "GENERATOR_BEARING": ["sensor_13_avg", "sensor_14_avg", "sensor_0_avg", "power_30_avg"],
-    "HYDRAULIC_GROUP": ["sensor_41_avg", "sensor_43_avg", "sensor_0_avg", "power_30_avg"],
-    "TRANSFORMER": ["sensor_38_avg", "sensor_39_avg", "sensor_40_avg", "power_30_avg"],
-    "NORMAL": ["sensor_11_avg", "sensor_13_avg", "sensor_41_avg", "power_30_avg"],
+    "GEARBOX": ["sensor_12_avg", "sensor_11_avg", "sensor_0_avg"],
+    "GENERATOR_BEARING": ["sensor_13_avg", "sensor_14_avg", "sensor_0_avg"],
+    "HYDRAULIC_GROUP": ["sensor_41_avg", "sensor_43_avg", "sensor_0_avg"],
+    "TRANSFORMER": ["sensor_40_avg", "sensor_39_avg", "sensor_38_avg"],
+    "NORMAL": ["sensor_12_avg", "sensor_13_avg", "sensor_0_avg"],
+}
+
+_SCADA_DECISION_BY_SUBSYSTEM: dict[str, tuple[str, str]] = {
+    "GEARBOX": (
+        "Aplicar Derating Preventivo (50–70%) no SCADA + Boroscopia HSS e Óleo ISO 4406",
+        "Evita gripamento do eixo rápido e troca da multiplicadora com guindaste (€ 230.000).",
+    ),
+    "GENERATOR_BEARING": (
+        "Programar Parada com LOTO Elétrico + Inspeção de Graxa e Vibração DE/NDE",
+        "Proibido relubrificar manualmente em rotação (risco de contaminação e incêndio no estator).",
+    ),
+    "HYDRAULIC_GROUP": (
+        "Agendar Embandeiramento 90° + Rotor Lock e Despressurização Total (0 bar N₂)",
+        "Acumuladores mantêm 160–250 bar mesmo com bomba desligada; testar pré-carga N₂ e válvulas.",
+    ),
+    "TRANSFORMER": (
+        "Inspeção Termográfica IR em Janela Oportuna (Pico Sub-Limiar: Crit=8 < 72)",
+        "Falha elétrica rápida sem 12 h contínuas no SCADA 10-min; exigir LOTO AT + aterramento 3F.",
+    ),
+    "NORMAL": (
+        "Manter Geração Nominal Irrestrita (100% Disponível)",
+        "Resíduos térmicos aderentes à curva esperada pelo Autoencoder NBM; zero intervenção de campo.",
+    ),
 }
 
 
 class WindOpsRuntime:
-    """Mantém registry, Hybrid RAG, Copiloto e cache de cenários canônicos em memória."""
+    """Mantém registry, Hybrid RAG, Copiloto e cache de cenários das 5 turbinas do WF-A."""
 
     def __init__(self) -> None:
         self.registry: WindOpsRegistry = load_registry()
@@ -50,22 +83,62 @@ class WindOpsRuntime:
             use_llm=False,
         )
         self._timeline_cache: dict[int, dict[str, Any]] = {}
+        self._benchmark_events: dict[int, dict[str, Any]] = self._load_benchmark_lookup()
+
+    @staticmethod
+    def _load_benchmark_lookup() -> dict[int, dict[str, Any]]:
+        if not BENCHMARK_PATH.exists():
+            return {}
+        data = json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+        per_ev = data.get("models", {}).get("autoencoder_rmse", {}).get("per_event", [])
+        return {int(row["event_id"]): row for row in per_ev}
 
     def canonical_scenarios(self) -> list[dict[str, Any]]:
+        """Retorna o Mapa de Saúde das 5 Turbinas do Wind Farm A ordenado por criticidade/risco."""
+        catalog = {ev.event_id: ev for ev in load_event_catalog(wind_farm="A", registry=self.registry)}
         order = ["GEARBOX", "GENERATOR_BEARING", "HYDRAULIC_GROUP", "TRANSFORMER", "NORMAL"]
         items: list[dict[str, Any]] = []
         for sub_key in order:
             spec = self.registry.subsystems.get(sub_key)
             if spec is None or spec.demo_sample_event_id is None:
                 continue
+            eid = int(spec.demo_sample_event_id)
+            ev_meta = catalog.get(eid)
+            asset_id = ev_meta.asset_id if ev_meta is not None else 0
+            bench_ev = self._benchmark_events.get(eid, {})
+            max_crit = int(bench_ev.get("max_criticality", 0))
+            raw_lead = bench_ev.get("lead_time_days")
+            lead_days = (
+                round(float(raw_lead), 2)
+                if raw_lead is not None and np.isfinite(float(raw_lead))
+                else None
+            )
+
+            if spec.key == "NORMAL":
+                fleet_status = "NORMAL"
+            elif max_crit >= 72:
+                fleet_status = "CONFIRMED_ALARM"
+            else:
+                fleet_status = "SUB_THRESHOLD"
+
+            decision, rationale = _SCADA_DECISION_BY_SUBSYSTEM.get(
+                spec.key, ("Monitorar telemetria SCADA", "")
+            )
             items.append(
                 {
-                    "event_id": int(spec.demo_sample_event_id),
+                    "event_id": eid,
+                    "asset_id": asset_id,
+                    "turbine_code": f"WTG-{asset_id:02d}",
                     "subsystem_key": spec.key,
                     "subsystem_name_pt": spec.name_pt,
                     "rds_pp_code": spec.rds_pp_code,
                     "default_severity": spec.default_severity,
                     "event_label": "normal" if spec.key == "NORMAL" else "anomaly",
+                    "fleet_status": fleet_status,
+                    "benchmark_max_criticality": max_crit,
+                    "lead_time_days": lead_days,
+                    "scada_decision": decision,
+                    "decision_rationale": rationale,
                     "avoided_replacement_eur": float(spec.om_benchmark_eur.get("major_replacement", 0.0)),
                     "fmea_file": spec.fmea_file,
                 }
@@ -77,99 +150,135 @@ class WindOpsRuntime:
             return self._timeline_cache[event_id]
 
         try:
+            # Usa dados reais de ~1 ano quando data/raw existir; fallback automático para samples em CI
             split = load_event_chronological_split(
                 event_id=event_id,
                 wind_farm="A",
                 registry=self.registry,
-                prefer_samples=True,
+                prefer_samples=False,
+                fit_ratio=0.80,
+                max_fit_rows=18000,
+                max_calibration_rows=6000,
             )
         except (KeyError, FileNotFoundError) as exc:
             raise HTTPException(status_code=404, detail=f"Cenário event_id={event_id} não encontrado.") from exc
 
         prep = ScadaPreprocessor(split.farm_spec, split.sensor_columns).fit(split.fit_df)
-        x_fit = prep.transform(split.fit_df).to_numpy()
-        x_cal = prep.transform(split.calibration_df).to_numpy()
-        x_pred = prep.transform(split.prediction_df).to_numpy()
+        x_fit = prep.transform(split.fit_df).to_numpy(dtype=float)
+        x_cal = prep.transform(split.calibration_df).to_numpy(dtype=float)
+        x_pred = prep.transform(split.prediction_df).to_numpy(dtype=float)
 
+        # Mesma configuração auditada do benchmark M2 (run_wfa_benchmark.py)
         ae = AutoencoderNBM(
-            hidden_dim=32,
-            latent_dim=12,
             alpha=0.03,
-            max_epochs=20,
-            patience=5,
-            batch_size=64,
             score_metric="rmse",
+            max_epochs=30,
             random_state=42,
         ).fit(x_fit, x_cal)
 
-        scores = ae.score(x_pred)
+        x_hat_pred = ae.reconstruct(x_pred)
+        scores = np.sqrt(np.mean((x_hat_pred - x_pred) ** 2, axis=1))
         flags = scores > ae.threshold_
-        gate = ISA182AlarmGate.from_registry(self.registry)
 
-        import pandas as pd
-
-        pred_idx = pd.Index(split.prediction_df["time_stamp"])
-        flag_series = pd.Series(flags, index=pred_idx)
-        norm_series = pd.Series(
-            split.prediction_normal_mask.to_numpy(dtype=bool),
-            index=pred_idx,
-        )
-        gate_df = gate.evaluate_series(flag_series, normal_idx=norm_series)
-        quality = audit_scada_quality(split.prediction_df, split.sensor_columns)
-
-        # Seleciona janela representativa para ARCANA (pico de score na janela real do evento)
         pred_df = split.prediction_df.reset_index(drop=True)
+        pred_idx = pd.Index(pred_df["time_stamp"])
+        gate = ISA182AlarmGate.from_registry(self.registry)
+        gate_df = gate.evaluate_series(
+            pd.Series(flags, index=pred_idx),
+            normal_idx=pd.Series(split.prediction_normal_mask.to_numpy(dtype=bool), index=pred_idx),
+        )
+        quality = audit_scada_quality(pred_df, split.sensor_columns)
+
+        # Localiza o instante de confirmação precoce (Criticality >= 72 até event_end)
+        up_to_end = pred_df["time_stamp"] <= split.meta.event_end
+        crit_arr = gate_df["criticality"].to_numpy(dtype=int)
+        confirmed_before_end = np.where(up_to_end.to_numpy() & (crit_arr >= gate.confirmed_alarm_criticality))[0]
+        all_confirmed = np.where(crit_arr >= gate.confirmed_alarm_criticality)[0]
+
         in_event = (pred_df["time_stamp"] >= split.meta.event_start) & (
             pred_df["time_stamp"] <= split.meta.event_end
         )
-        candidate_pos = np.where(in_event.to_numpy())[0]
-        if len(candidate_pos) == 0:
-            candidate_pos = np.arange(len(pred_df))
-        peak_pos = int(candidate_pos[int(np.argmax(scores[candidate_pos]))])
-        win_start = max(0, peak_pos - 23)
-        win_end = peak_pos + 1
+        event_pos = np.where(in_event.to_numpy())[0]
+        if len(event_pos) == 0:
+            event_pos = np.arange(len(pred_df))
+        peak_in_event_pos = int(event_pos[int(np.argmax(scores[event_pos]))])
 
-        explainer = ArcanaExplainer(ae, alpha=0.80, num_iter=200)
-        attributions, inferred_sub, raw_imp = explainer.explain_window(
-            x_scaled=x_pred[win_start:win_end],
-            preprocessor=prep,
-            raw_window_df=pred_df.iloc[win_start:win_end],
-            feature_descriptions=split.feature_descriptions,
-            registry=self.registry,
-            top_k=6,
+        first_confirm_pos: int | None = None
+        if split.meta.event_label == "anomaly" and len(confirmed_before_end) > 0:
+            first_confirm_pos = int(confirmed_before_end[0])
+        elif split.meta.event_label == "anomaly" and len(all_confirmed) > 0:
+            first_confirm_pos = int(all_confirmed[0])
+
+        # Janela física para ARCANA:
+        # - Se houver >= 24 anomalias em geração ativa (power > 0.05 e pitch < 25°), usa as primeiras 144
+        #   (24 h de degradação sustentada em produção, evitando parada posterior como no Evento #0).
+        # - Caso contrário (falhas agudas/térmicas de fim de janela como Gearbox #10 e Trafo #68),
+        #   usa as últimas 24 leituras da janela do evento antes do término.
+        generating = (
+            (pred_df["power_30_avg"].to_numpy(dtype=float) > 0.05)
+            & (pred_df["sensor_5_avg"].to_numpy(dtype=float) < 25.0)
+            if ("power_30_avg" in pred_df.columns and "sensor_5_avg" in pred_df.columns)
+            else np.ones(len(pred_df), dtype=bool)
         )
+        anom_generating = np.where(in_event.to_numpy() & generating & flags)[0]
+        if len(anom_generating) >= 24:
+            arcana_indices = anom_generating[:144]
+        else:
+            arcana_indices = event_pos[-min(24, len(event_pos)) :]
 
-        # Comparativo lado a lado ARCANA vs. Erro Bruto para o gráfico da UI
-        arcana_comparison = [
-            {
-                "sensor_name": a.sensor_name,
-                "description": a.description,
-                "unit": a.unit,
-                "arcana_pct": round(a.arcana_importance * 100.0, 2),
-                "raw_error_pct": round(raw_imp.get(a.sensor_name, 0.0) * 100.0, 2),
-                "observed_value": a.observed_value,
-                "expected_normal_value": a.expected_normal_value,
-                "thermal_delta_vs_ambient": a.thermal_delta_vs_ambient,
-                "trend_per_day": a.trend_per_day,
-            }
-            for a in attributions
-        ]
+        is_healthy_normal = split.meta.event_label == "normal" and int(crit_arr.max()) < gate.confirmed_alarm_criticality
 
-        # Constrói NbmDetectionResult no instante de maior criticidade (ou pico do evento)
-        max_crit_pos = int(np.argmax(gate_df["criticality"].to_numpy()))
-        eval_pos = max_crit_pos if int(gate_df["criticality"].iloc[max_crit_pos]) > 0 else peak_pos
-        eval_row = pred_df.iloc[eval_pos]
-        eval_gate = gate_df.iloc[eval_pos]
+        if is_healthy_normal:
+            attributions = []
+            inferred_sub = "NORMAL"
+            arcana_comparison: list[dict[str, Any]] = []
+        else:
+            explainer = ArcanaExplainer(ae, alpha=0.80, num_iter=250)
+            attributions, inferred_sub, raw_imp = explainer.explain_window(
+                x_scaled=x_pred[arcana_indices],
+                preprocessor=prep,
+                raw_window_df=pred_df.iloc[arcana_indices],
+                feature_descriptions=split.feature_descriptions,
+                registry=self.registry,
+                top_k=6,
+                freeze_exogenous=True,
+            )
+            arcana_comparison = [
+                {
+                    "sensor_name": a.sensor_name,
+                    "description": a.description,
+                    "unit": a.unit,
+                    "arcana_pct": round(a.arcana_importance * 100.0, 2),
+                    "raw_error_pct": round(raw_imp.get(a.sensor_name, 0.0) * 100.0, 2),
+                    "observed_value": a.observed_value,
+                    "expected_normal_value": a.expected_normal_value,
+                    "thermal_delta_vs_ambient": a.thermal_delta_vs_ambient,
+                    "trend_per_day": a.trend_per_day,
+                }
+                for a in attributions
+            ]
 
-        effective_sub = (
-            "NORMAL"
-            if split.meta.event_label == "normal" and str(eval_gate["alarm_state"]) == "NORMAL"
-            else (split.meta.subsystem_key if split.meta.subsystem_key != "NORMAL" else inferred_sub)
+        # Ponto de decisão operacional: instante do disparo (Crit >= 72) ou pico na janela da falha
+        decision_pos = (
+            first_confirm_pos
+            if first_confirm_pos is not None
+            else (peak_in_event_pos if not is_healthy_normal else len(pred_df) - 1)
         )
+        eval_row = pred_df.iloc[decision_pos]
+        eval_gate = gate_df.iloc[decision_pos]
+
         lead_days: float | None = None
-        if split.meta.event_label == "anomaly":
-            delta_s = (split.meta.event_end - eval_row["time_stamp"]).total_seconds()
+        if split.meta.event_label == "anomaly" and first_confirm_pos is not None:
+            delta_s = (split.meta.event_end - pred_df.iloc[first_confirm_pos]["time_stamp"]).total_seconds()
             lead_days = round(max(0.0, delta_s / 86400.0), 2)
+
+        effective_sub = "NORMAL" if is_healthy_normal else (
+            split.meta.subsystem_key if split.meta.subsystem_key != "NORMAL" else inferred_sub
+        )
+        # Para picos sub-limiar (ex.: Transformador #68), passa max_criticality na janela do evento
+        max_crit_before_end = int(crit_arr[up_to_end.to_numpy()].max()) if up_to_end.any() else int(crit_arr.max())
+        report_crit = int(eval_gate["criticality"]) if first_confirm_pos is not None else max_crit_before_end
+        report_is_anom = bool(flags[decision_pos]) or (not is_healthy_normal and bool(flags[event_pos].any()))
 
         detection = NbmDetectionResult(
             wind_farm="A",
@@ -177,27 +286,45 @@ class WindOpsRuntime:
             event_id=split.meta.event_id,
             timestamp=eval_row["time_stamp"].to_pydatetime(),
             status_type_id=int(eval_row["status_type_id"]),
-            anomaly_score=round(float(scores[eval_pos]), 4),
+            anomaly_score=round(float(scores[decision_pos]), 4),
             threshold=round(float(ae.threshold_), 4),
-            is_point_anomaly=bool(flags[eval_pos]),
-            criticality=int(eval_gate["criticality"]),
+            is_point_anomaly=report_is_anom,
+            criticality=report_crit,
             alarm_state=str(eval_gate["alarm_state"]),  # type: ignore[arg-type]
-            alarm_just_confirmed=bool(eval_gate["alarm_just_confirmed"]),
+            alarm_just_confirmed=bool(first_confirm_pos is not None),
             inferred_subsystem_key=effective_sub,
             scada_quality=quality,
             top_arcana_sensors=attributions[:5],
         )
         report = self.copilot.diagnose(detection, estimated_earliness_days=lead_days)
 
-        # Seleciona até 320 pontos preservando início, pico e fim para renderização fluida em SVG
+        # Curva esperada normal pelo Autoencoder (°C) para o sensor térmico primário do subsistema
+        primary_col = _PRIMARY_THERMAL_BY_SUBSYSTEM.get(split.meta.subsystem_key, "sensor_12_avg")
+        expected_primary_series: np.ndarray | None = None
+        if (
+            primary_col in prep.feature_names_out_
+            and prep.means_ is not None
+            and prep.stds_ is not None
+        ):
+            p_idx = prep.feature_names_out_.index(primary_col)
+            expected_primary_series = (
+                x_hat_pred[:, p_idx] * float(prep.stds_[primary_col]) + float(prep.means_[primary_col])
+            )
+
         plot_cols = [
             c
-            for c in _PLOT_SENSORS_BY_SUBSYSTEM.get(split.meta.subsystem_key, _PLOT_SENSORS_BY_SUBSYSTEM["NORMAL"])
+            for c in _PLOT_SENSORS_BY_SUBSYSTEM.get(
+                split.meta.subsystem_key, _PLOT_SENSORS_BY_SUBSYSTEM["NORMAL"]
+            )
             if c in pred_df.columns
         ]
+
         n_rows = len(pred_df)
         stride = max(1, n_rows // 300)
-        indices = sorted(set(range(0, n_rows, stride)) | {0, n_rows - 1, peak_pos, eval_pos})
+        must_keep = {0, n_rows - 1, peak_in_event_pos, decision_pos}
+        if first_confirm_pos is not None:
+            must_keep.add(first_confirm_pos)
+        indices = sorted(set(range(0, n_rows, stride)) | must_keep)
 
         points: list[dict[str, Any]] = []
         for idx in indices:
@@ -208,6 +335,16 @@ class WindOpsRuntime:
                 col: (round(float(row[col]), 2) if pd.notna(row[col]) else None)
                 for col in plot_cols
             }
+            exp_temp = (
+                round(float(expected_primary_series[idx]), 2)
+                if expected_primary_series is not None
+                else None
+            )
+            power_pct = (
+                round(max(0.0, float(row["power_30_avg"])) * 100.0, 1)
+                if "power_30_avg" in pred_df.columns and pd.notna(row["power_30_avg"])
+                else None
+            )
             points.append(
                 {
                     "step": idx,
@@ -218,30 +355,56 @@ class WindOpsRuntime:
                     "is_point_anomaly": bool(flags[idx]),
                     "criticality": int(g["criticality"]),
                     "alarm_state": str(g["alarm_state"]),
+                    "expected_primary_temp": exp_temp,
+                    "power_pct": power_pct,
                     "sensors": sensors_payload,
                 }
             )
 
         sensor_labels = {
-            col: split.readable_name_map.get(col, col)
+            col: split.readable_name_map.get(col, col).replace(" (avg)", "")
             for col in plot_cols
         }
+        scada_decision, decision_rationale = _SCADA_DECISION_BY_SUBSYSTEM.get(
+            split.meta.subsystem_key, ("Monitorar telemetria SCADA", "")
+        )
+
+        decision_point_idx = next(
+            (i for i, p in enumerate(points) if p["step"] == decision_pos),
+            len(points) - 1,
+        )
+        pre_fault_point_idx = next(
+            (i for i, p in enumerate(points) if p["in_event_window"]),
+            max(0, decision_point_idx - 10),
+        )
 
         payload = {
             "meta": {
                 "wind_farm": "A",
                 "event_id": split.meta.event_id,
                 "asset_id": split.meta.asset_id,
+                "turbine_code": f"WTG-{split.meta.asset_id:02d}",
                 "event_label": split.meta.event_label,
                 "subsystem_key": split.meta.subsystem_key,
+                "inferred_subsystem_key": inferred_sub,
                 "event_description": split.meta.event_description,
                 "event_start": split.meta.event_start.isoformat(),
                 "event_end": split.meta.event_end.isoformat(),
                 "total_steps": n_rows,
-                "pre_fault_index": next(
-                    (i for i, p in enumerate(points) if p["in_event_window"]),
-                    max(0, len(points) // 2),
+                "train_rows_used": int(len(split.fit_df) + len(split.calibration_df)),
+                "primary_thermal_sensor": primary_col,
+                "primary_thermal_label": sensor_labels.get(primary_col, primary_col),
+                "max_criticality": max_crit_before_end,
+                "lead_time_days": lead_days,
+                "first_confirmed_timestamp": (
+                    pred_df.iloc[first_confirm_pos]["time_stamp"].isoformat()
+                    if first_confirm_pos is not None
+                    else None
                 ),
+                "scada_decision": scada_decision,
+                "decision_rationale": decision_rationale,
+                "pre_fault_index": pre_fault_point_idx,
+                "decision_index": decision_point_idx,
             },
             "thresholds": {
                 "anomaly_score": round(float(ae.threshold_), 4),
