@@ -1,0 +1,285 @@
+{
+  "version": "1.0",
+  "description": "Golden evaluation suite for Wind Ops Copilot Layer 3 (Hybrid RAG + O&M Agent + Zero-Hallucination Guardrails)",
+  "scenarios": [
+    {
+      "scenario_id": "wfa_event_72_gearbox",
+      "wind_farm": "A",
+      "asset_id": 21,
+      "event_id": 72,
+      "timestamp": "2023-10-15T12:00:00",
+      "status_type_id": 0,
+      "anomaly_score": 4.82,
+      "threshold": 1.65,
+      "is_point_anomaly": true,
+      "criticality": 96,
+      "alarm_state": "CONFIRMED_ALARM",
+      "alarm_just_confirmed": true,
+      "inferred_subsystem_key": "GEARBOX",
+      "estimated_earliness_days": 5.99,
+      "scada_quality": {
+        "missing_ratio": 0.0,
+        "is_telemetry_reliable": true,
+        "suspected_maintenance_changepoint": false
+      },
+      "top_arcana_sensors": [
+        {
+          "sensor_name": "sensor_11_avg",
+          "description": "Temperature in gearbox bearing on high speed shaft",
+          "unit": "°C",
+          "arcana_importance": 0.54,
+          "arcana_bias": -3.8,
+          "observed_value": 78.4,
+          "expected_normal_value": 61.2,
+          "thermal_delta_vs_ambient": 58.1,
+          "trend_per_day": 1.85
+        },
+        {
+          "sensor_name": "sensor_12_avg",
+          "description": "Temperature oil in gearbox",
+          "unit": "°C",
+          "arcana_importance": 0.24,
+          "arcana_bias": -2.1,
+          "observed_value": 64.0,
+          "expected_normal_value": 56.5,
+          "thermal_delta_vs_ambient": 43.7,
+          "trend_per_day": 0.92
+        }
+      ],
+      "expected": {
+        "subsystem_key": "GEARBOX",
+        "rds_pp_code": "MDK10",
+        "severity": "CRITICAL",
+        "instrumentation_valid": true,
+        "required_citation": ["FMEA-01", "§3.1"],
+        "required_interlock_keyword": "derating",
+        "avoided_replacement_eur": 230000
+      }
+    },
+    {
+      "scenario_id": "wfa_event_0_generator_bearing",
+      "wind_farm": "A",
+      "asset_id": 0,
+      "event_id": 0,
+      "timestamp": "2023-08-07T21:10:00",
+      "status_type_id": 0,
+      "anomaly_score": 3.91,
+      "threshold": 1.42,
+      "is_point_anomaly": true,
+      "criticality": 93,
+      "alarm_state": "CONFIRMED_ALARM",
+      "alarm_just_confirmed": true,
+      "inferred_subsystem_key": "GENERATOR_BEARING",
+      "estimated_earliness_days": 12.38,
+      "scada_quality": {
+        "missing_ratio": 0.0,
+        "is_telemetry_reliable": true,
+        "suspected_maintenance_changepoint": false
+      },
+      "top_arcana_sensors": [
+        {
+          "sensor_name": "sensor_13_avg",
+          "description": "Temperature in generator bearing 2 (Drive End)",
+          "unit": "°C",
+          "arcana_importance": 0.61,
+          "arcana_bias": -4.2,
+          "observed_value": 84.5,
+          "expected_normal_value": 58.0,
+          "thermal_delta_vs_ambient": 61.2,
+          "trend_per_day": 2.1
+        }
+      ],
+      "expected": {
+        "subsystem_key": "GENERATOR_BEARING",
+        "rds_pp_code": "MKA10",
+        "severity": "HIGH",
+        "instrumentation_valid": true,
+        "required_citation": ["FMEA-02", "§3.1"],
+        "required_interlock_keyword": "graxa",
+        "avoided_replacement_eur": 60000
+      }
+    },
+    {
+      "scenario_id": "wfa_event_22_hydraulic_group",
+      "wind_farm": "A",
+      "asset_id": 10,
+      "event_id": 22,
+      "timestamp": "2023-04-21T01:00:00",
+      "status_type_id": 0,
+      "anomaly_score": 3.45,
+      "threshold": 1.50,
+      "is_point_anomaly": true,
+      "criticality": 77,
+      "alarm_state": "CONFIRMED_ALARM",
+      "alarm_just_confirmed": true,
+      "inferred_subsystem_key": "HYDRAULIC_GROUP",
+      "estimated_earliness_days": 5.72,
+      "scada_quality": {
+        "missing_ratio": 0.0,
+        "is_telemetry_reliable": true,
+        "suspected_maintenance_changepoint": false
+      },
+      "top_arcana_sensors": [
+        {
+          "sensor_name": "sensor_41_avg",
+          "description": "Temperature oil in hydraulic group",
+          "unit": "°C",
+          "arcana_importance": 0.58,
+          "arcana_bias": -3.5,
+          "observed_value": 69.2,
+          "expected_normal_value": 48.0,
+          "thermal_delta_vs_ambient": 49.0,
+          "trend_per_day": 1.4
+        }
+      ],
+      "expected": {
+        "subsystem_key": "HYDRAULIC_GROUP",
+        "rds_pp_code": "MDA20 / YAA10",
+        "severity": "HIGH",
+        "instrumentation_valid": true,
+        "required_citation": ["FMEA-03", "§3.1"],
+        "required_interlock_keyword": "despressurização",
+        "avoided_replacement_eur": 14000
+      }
+    },
+    {
+      "scenario_id": "wfa_event_68_transformer",
+      "wind_farm": "A",
+      "asset_id": 0,
+      "event_id": 68,
+      "timestamp": "2023-07-10T14:30:00",
+      "status_type_id": 0,
+      "anomaly_score": 4.20,
+      "threshold": 1.55,
+      "is_point_anomaly": true,
+      "criticality": 84,
+      "alarm_state": "CONFIRMED_ALARM",
+      "alarm_just_confirmed": true,
+      "inferred_subsystem_key": "TRANSFORMER",
+      "estimated_earliness_days": 3.5,
+      "scada_quality": {
+        "missing_ratio": 0.0,
+        "is_telemetry_reliable": true,
+        "suspected_maintenance_changepoint": false
+      },
+      "top_arcana_sensors": [
+        {
+          "sensor_name": "sensor_39_avg",
+          "description": "Temperature in HV transformer phase L2",
+          "unit": "°C",
+          "arcana_importance": 0.62,
+          "arcana_bias": -4.6,
+          "observed_value": 97.8,
+          "expected_normal_value": 64.0,
+          "thermal_delta_vs_ambient": 74.1,
+          "trend_per_day": 2.4
+        }
+      ],
+      "expected": {
+        "subsystem_key": "TRANSFORMER",
+        "rds_pp_code": "BAA10",
+        "severity": "CRITICAL",
+        "instrumentation_valid": true,
+        "required_citation": ["FMEA-04", "§3.1"],
+        "required_interlock_keyword": "aterramento",
+        "avoided_replacement_eur": 70000
+      }
+    },
+    {
+      "scenario_id": "wfa_event_25_normal_operation",
+      "wind_farm": "A",
+      "asset_id": 11,
+      "event_id": 25,
+      "timestamp": "2023-05-01T08:00:00",
+      "status_type_id": 0,
+      "anomaly_score": 0.62,
+      "threshold": 1.48,
+      "is_point_anomaly": false,
+      "criticality": 4,
+      "alarm_state": "NORMAL",
+      "alarm_just_confirmed": false,
+      "inferred_subsystem_key": "NORMAL",
+      "estimated_earliness_days": null,
+      "scada_quality": {
+        "missing_ratio": 0.0,
+        "is_telemetry_reliable": true,
+        "suspected_maintenance_changepoint": false
+      },
+      "top_arcana_sensors": [],
+      "expected": {
+        "subsystem_key": "NORMAL",
+        "rds_pp_code": "WT-00",
+        "severity": "NORMAL",
+        "instrumentation_valid": true,
+        "required_citation": ["FMEA-00", "§1.1"],
+        "required_interlock_keyword": "monitoramento",
+        "avoided_replacement_eur": 0
+      }
+    },
+    {
+      "scenario_id": "scada_quality_unreliable_instrumentation",
+      "wind_farm": "A",
+      "asset_id": 13,
+      "event_id": 25,
+      "timestamp": "2023-05-02T09:00:00",
+      "status_type_id": 0,
+      "anomaly_score": 5.10,
+      "threshold": 1.48,
+      "is_point_anomaly": true,
+      "criticality": 75,
+      "alarm_state": "CONFIRMED_ALARM",
+      "alarm_just_confirmed": true,
+      "inferred_subsystem_key": "GEARBOX",
+      "estimated_earliness_days": null,
+      "scada_quality": {
+        "missing_ratio": 0.42,
+        "high_missing_sensors": ["sensor_11_avg", "sensor_12_avg"],
+        "is_telemetry_reliable": false,
+        "suspected_maintenance_changepoint": false,
+        "notes": "2 sensores com >20% NaN"
+      },
+      "top_arcana_sensors": [],
+      "expected": {
+        "subsystem_key": "NORMAL",
+        "rds_pp_code": "WT-00",
+        "severity": "LOW",
+        "instrumentation_valid": false,
+        "required_citation": ["FMEA-00", "§2.1"],
+        "required_interlock_keyword": "telemetria",
+        "avoided_replacement_eur": 0
+      }
+    },
+    {
+      "scenario_id": "post_maintenance_changepoint_retrain",
+      "wind_farm": "A",
+      "asset_id": 21,
+      "event_id": 72,
+      "timestamp": "2023-10-05T10:00:00",
+      "status_type_id": 0,
+      "anomaly_score": 2.95,
+      "threshold": 1.65,
+      "is_point_anomaly": true,
+      "criticality": 72,
+      "alarm_state": "CONFIRMED_ALARM",
+      "alarm_just_confirmed": true,
+      "inferred_subsystem_key": "GEARBOX",
+      "estimated_earliness_days": null,
+      "scada_quality": {
+        "missing_ratio": 0.0,
+        "is_telemetry_reliable": true,
+        "suspected_maintenance_changepoint": true,
+        "notes": "Degrau após retorno de status_type_id=3 com ΔT/Δt ≈ 0"
+      },
+      "top_arcana_sensors": [],
+      "expected": {
+        "subsystem_key": "GEARBOX",
+        "rds_pp_code": "WT-00",
+        "severity": "LOW",
+        "instrumentation_valid": true,
+        "required_citation": ["FMEA-00", "§2.2"],
+        "required_interlock_keyword": "retreino",
+        "avoided_replacement_eur": 0
+      }
+    }
+  ]
+}

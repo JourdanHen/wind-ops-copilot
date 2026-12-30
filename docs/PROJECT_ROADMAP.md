@@ -8,9 +8,9 @@
 
 ## Onde Estamos Agora
 
-- **Posição Atual:** **`M3 Concluído — Causa Raiz ARCANA (α = 0,80) + Máquina de Estados Criticality & Gate ISA-18.2 (Camada 2B)`**
-- **Próxima Etapa:** **`M4` — Hybrid RAG (`BM25 + Dense RRF`) sobre FMEAs e Agente O&M (OS/FMEA)**
-- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`, `M1` e `M2` publicados em `main`)
+- **Posição Atual:** **`M4 Concluído — Hybrid RAG (BM25 + Dense LSA RRF) sobre FMEAs e Agente O&M Zero-Alucinação (Camada 3)`**
+- **Próxima Etapa:** **`M5` — API Streaming (`FastAPI`) e Painel de Saúde da Frota (`React 19 + TypeScript + Vite + Tailwind v4`, tema claro *Clean Wind*)**
+- **Repositório Oficial:** [github.com/JourdanHen/wind-ops-copilot](https://github.com/JourdanHen/wind-ops-copilot) (`M0`, `M1`, `M2` e `M3` publicados em `main`)
 
 | Marco | Etapa | Status | Progresso | Entregável-Chave |
 | :---: | :--- | :---: | :---: | :--- |
@@ -18,7 +18,7 @@
 | **`M1`** | Ambiente (`uv`), EDA, Limpeza SCADA e Replay `10 min` | ✅ Concluído | `100%` | `.venv` Python 3.12, `loader.py`, `preprocessor.py`, `stream.py`, `01_eda_wind_farm_a.ipynb` + 8 testes |
 | **`M2`** | Motor NBM (Autoencoder) + Benchmark Oficial `CARE Score` | ✅ Concluído | `100%` | `nbm_model.py`, `care_score.py`, `models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb` + 12 testes |
 | **`M3`** | Causa Raiz `ARCANA` + `Criticality` & Gate `ISA-18.2` | ✅ Concluído | `100%` | `arcana.py`, `alarm_gate.py` (`36` pré-alerta / `72` confirmado + histerese/cooldown) + 15 testes |
-| **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ⏳ Pendente | `0%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` |
+| **`M4`** | Hybrid RAG (`BM25 + Dense RRF`) e Agente O&M (OS/FMEA) | ✅ Concluído | `100%` | `rag.py`, `tools.py`, `copilot.py`, `evals/golden_scenarios.json`, `03_rag_and_agent_eval.ipynb` + 18 testes |
 | **`M5`** | API (`FastAPI`) e Painel de Saúde da Frota (`React 19`) | ⏳ Pendente | `0%` | `api/app.py` (REST/SSE) + `frontend/` React 19/TS/Vite/Tailwind v4 (tema claro *Clean Wind*) |
 | **`M6`** | Hardening, CI GitHub Actions, Guia de Expansão (WF-B/C) | ⏳ Pendente | `0%` | `.github/workflows/ci.yml`, `EXPANSION_GUIDE.md`, testes E2E e release `v1.0.0` |
 
@@ -101,11 +101,11 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 ---
 
-### `M4` — Hybrid RAG (`BM25 + Dense RRF`) sobre FMEAs e Copiloto de O&M (Camada 3)
+### `M4` — Hybrid RAG (`BM25 + Dense RRF`) sobre FMEAs e Copiloto de O&M (Camada 3) ✅ Concluído
 
-- [ ] Implementar `src/wind_ops_copilot/agent/rag.py` (*chunking* estruturado por seção `§X.Y` em `knowledge_base/fmea/` + busca híbrida `BM25Okapi + Dense LSA` com fusão `RRF` e filtro por `subsystem_key` / `rds_pp_code`).
-- [ ] Implementar `src/wind_ops_copilot/agent/tools.py` (`inspect_scada_quality`, `explain_arcana_root_cause`, `retrieve_fmea_procedure`, `emit_om_diagnostic_report` e `verify_report_compliance`).
-- [ ] Implementar `src/wind_ops_copilot/agent/copilot.py` (`WindOpsCopilot` com suporte `Gemini`/`OpenAI` e *fallback* determinístico 100% offline), `evals/golden_scenarios.json` e `tests/test_agent_rag.py`.
+- [x] Implementar [`src/wind_ops_copilot/agent/rag.py`](../src/wind_ops_copilot/agent/rag.py) (*chunking* estruturado por seção `§X.Y` em `knowledge_base/fmea/FMEA-00..04` + busca híbrida `BM25Okapi + Dense LSA` com fusão `RRF`, filtro por `subsystem_key`/`rds_pp_code` e verificação literal `has_citation`).
+- [x] Implementar [`src/wind_ops_copilot/agent/tools.py`](../src/wind_ops_copilot/agent/tools.py) (`inspect_scada_quality`, `explain_arcana_root_cause`, `retrieve_fmea_procedure` e `verify_report_compliance` com trava anti-alucinação e verificação obrigatória das cláusulas `§3.1` e `FMEA-00 §2.1/§2.2`).
+- [x] Implementar [`src/wind_ops_copilot/agent/copilot.py`](../src/wind_ops_copilot/agent/copilot.py) (`WindOpsCopilot` com suporte opcional `Gemini`/`OpenAI` e *fallback* determinístico 100% offline), [`evals/golden_scenarios.json`](../evals/golden_scenarios.json), [`notebooks/03_rag_and_agent_eval.ipynb`](../notebooks/03_rag_and_agent_eval.ipynb) e [`tests/test_agent_rag.py`](../tests/test_agent_rag.py) (`18 passed`, `ruff` limpo).
 
 **Critério de Validação (*Exit Gate* `M4`):**
 - `100%` dos laudos passam no contrato `CopilotDiagnosticReport`, citam seções reais existentes em `knowledge_base/fmea/` e incluem obrigatoriamente as travas críticas (`FMEA-01 §3.1` derating Gearbox, `FMEA-02 §3.1` vedação/graxa Gerador, `FMEA-03 §3.1` despressurização `160–250 bar` de acumuladores e `FMEA-04 §3.1` LOTO + aterramento AT).
@@ -135,6 +135,7 @@ O **Wind Ops Copilot** será considerado concluído (`v1.0.0` do MVP escalável)
 
 | Data | Marco | Resumo do Avanço |
 | :---: | :---: | :--- |
+| `2026-12-30` | **`M4`** | `M3` publicado em `JourdanHen/wind-ops-copilot` (`015ade4`) e Camada 3 concluída (`18 passed`, `ruff` limpo): implementados `rag.py` (`HybridFmeaIndex` `BM25Okapi + Dense LSA` com fusão `RRF` sobre os 5 FMEAs `FMEA-00..04` indexados por cláusula `§X.Y`), `tools.py` (`inspect_scada_quality`, `explain_arcana_root_cause`, `retrieve_fmea_procedure` e auditor zero-alucinação `verify_report_compliance`) e `copilot.py` (`WindOpsCopilot` com `Gemini`/`OpenAI` opcional + *fallback* determinístico offline). Suite `evals/golden_scenarios.json` (7 cenários: 4 falhas físicas, operação normal, falha de telemetria `FMEA-00 §2.1` e *change-point* pós-manutenção `FMEA-00 §2.2`) e notebook `03_rag_and_agent_eval.ipynb` validados com `100%` de conformidade (`7/7`), travas `§3.1` obrigatórias e custos evitados ancorados em Carroll et al. (2016). |
 | `2026-12-30` | **`M3`** | `M2` publicado em `JourdanHen/wind-ops-copilot` (`7c8b5d7`) e Camada 2B concluída (`15 passed`, `ruff` limpo): implementados `arcana.py` (`ArcanaExplainer` com `alpha=0.80`, `lr=0.002`, `num_iter=250`, agregação média de pares `__sin`/`__cos` evitando dupla contagem angular, enriquecimento físico $\Delta T$ vs. ambiente + tendência/dia e mapeamento RDS-PP) e `alarm_gate.py` (`ISA182AlarmGate` acoplado ao Algoritmo 1 `Criticality` com `36/72`, histerese `< 24` e *cooldown* de `6 h`). Validado em `test_arcana_and_alarm_gate.py` nos 4 subsistemas do Wind Farm A (`72` Gearbox, `0` Generator Bearing, `22` Hydraulic, `68` Transformer) com redução `> 75%` de MSE após correção `x + x_bias` e eliminação de *smearing* frente ao erro de reconstrução bruto. |
 | `2026-12-29` | **`M2`** | Camada 2A concluída e validada (`12 passed` em `pytest`, `ruff` limpo) + `M1` publicado em `JourdanHen/wind-ops-copilot` (`af8cbec`): implementados `care_score.py` (`CAREScorer` + Algoritmo 1 `Criticality` com `accuracy_w=2.0`, limiar `72` e `ignore_normal_index=True`) e `nbm_model.py` (`AutoencoderNBM` em NumPy BLAS com gradiente analítico pronto para `ARCANA`, `ConformalPCANBM` e `IsolationForestNBM`). Benchmark completo nos 22 eventos reais do Wind Farm A (`models/care_benchmark_wfa.json`, `02_nbm_and_care_score.ipynb`): **`AutoencoderNBM (RMSE)` atingiu `CARE = 0,6014`** (`C=0,291`, `A=0,934`, `R=0,750`, `E=0,099`, `6/12` anomalias detectadas — `2/2` Generator Bearing, `3/6` Hydraulic, `1/3` Gearbox — `1/10` FP normal, antecedência mediana `5,85 dias`), superando `AutoencoderNBM (Mahalanobis)` (`0,5981`), `ConformalPCANBM` (`0,5623`) e `IsolationForestNBM` (`0,5318`). |
 | `2026-12-29` | **`M1`** | Camada 1 concluída e validada (`8 passed` em `pytest`, `ruff` limpo): `.venv` Python 3.12.16 provisionado via `uv`, `M0` publicado em `JourdanHen/wind-ops-copilot` (`44f3dbf`), implementados `loader.py` (split cronológico `80/20` *anti-leakage* em `status_type_id in {0, 2}`), `preprocessor.py` (auditoria `Min/Max/Std` Issues 1–4, projeção $\sin/\cos$ angular e `z-score` fit-only) e `stream.py` (replay causal `10 min` síncrono/assíncrono). EDA em `01_eda_wind_farm_a.ipynb` confirmou `0,0%` NaN nos 22 eventos do WF-A, `sensor_31` com `Min/Max/Std` corrompidos em `22/22` eventos, `sensor_46/49` congelados em `0.0` (`22/22`), `sensor_44..51` como integrais de energia de 10 min (`Wh`/`VArh`) e picos `p95` de $\Delta T$ de `+33 °C` (Gerador DE) e `+31 °C` (Transformador L2). |
